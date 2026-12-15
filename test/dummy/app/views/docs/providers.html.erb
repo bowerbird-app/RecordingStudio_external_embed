@@ -17,7 +17,7 @@
   </p>
 
   <p class="text-sm leading-6 text-(--surface-muted-content-color)">
-    The gem ships <strong class="font-medium text-(--surface-content-color)">YouTube and Vimeo</strong> as built-in providers.
+    The gem ships <strong class="font-medium text-(--surface-content-color)">YouTube, Vimeo, Spotify, and Apple Podcasts</strong> as built-in providers.
     This dummy host also registers Loom, Wistia, and Twitch in
     <code class="text-(--surface-content-color)">config/initializers/recording_studio_external_embed.rb</code>
     for smoke tests (see sample URLs on the <%= link_to "embed demo", root_path, class: "font-medium text-(--link-text-color) underline-offset-2 hover:underline" %>).
@@ -44,6 +44,33 @@
   <% else %>
     <p class="text-sm text-(--surface-muted-content-color)">No providers are registered.</p>
   <% end %>
+
+  <%= render FlatPack::SectionTitle::Component.new(
+    title: "Spotify and Apple Podcasts",
+    subtitle: "Podcast links prefilled from public endpoints. A missing field stays blank."
+  ) %>
+
+  <p class="text-sm leading-6 text-(--surface-muted-content-color)">
+    Spotify asks <code class="text-(--surface-content-color)">https://open.spotify.com/oembed</code> with no API key.
+    Episode, show, track, album, and playlist URLs resolve.
+    <code class="text-(--surface-content-color)">title</code> and
+    <code class="text-(--surface-content-color)">thumbnail_url</code> come from that response when the thumbnail host is
+    <code class="text-(--surface-content-color)">i.scdn.co</code>.
+    The iframe is <code class="text-(--surface-content-color)">https://open.spotify.com/embed/KIND/ID</code>.
+    <code class="text-(--surface-content-color)">author_name</code> and
+    <code class="text-(--surface-content-color)">duration</code> stay blank because the public oEmbed response does not
+    include them. They are filled only when a response actually includes them.
+  </p>
+
+  <p class="text-sm leading-6 text-(--surface-muted-content-color)">
+    Apple Podcasts asks <code class="text-(--surface-content-color)">https://itunes.apple.com/lookup?id=...</code> with no API key.
+    Show URLs use the id in the path. Episode URLs also use <code class="text-(--surface-content-color)">?i=</code>.
+    Episodes fill title (<code class="text-(--surface-content-color)">trackName</code>), author
+    (<code class="text-(--surface-content-color)">artistName</code>), thumbnail
+    (<code class="text-(--surface-content-color)">artworkUrl600</code> or the largest allowlisted artwork), and duration
+    in whole seconds. Shows fill title, author, and thumbnail, and leave duration blank.
+    The iframe is <code class="text-(--surface-content-color)">https://embed.podcasts.apple.com/us/podcast/idSHOW_ID</code>.
+  </p>
 
   <%= render FlatPack::SectionTitle::Component.new(
     title: "Provider.define DSL",
@@ -103,7 +130,13 @@
       name: "oembed endpoint:",
       required: "Optional",
       default: "None",
-      description: "Public HTTPS oEmbed JSON endpoint. The gateway copies title, author, thumbnail, width, and height, then deletes html. Vimeo also copies description and duration and sends width 1920. YouTube copies the title, skips description, duration, and dimensions, then checks i.ytimg.com for a thumbnail. metadata_status is fetched, none, transient_failure, or failed. metadata_retryable? is true only for transient_failure. A fetched lookup is cached. Width and height set the aspect ratio when both are positive integers and the provider did not opt out."
+      description: "Public HTTPS oEmbed JSON endpoint. The gateway copies title, author, thumbnail, width, and height, then deletes html. Vimeo also copies description and duration and sends width 1920. Spotify copies duration only when the response includes a positive integer. YouTube copies the title, skips description, duration, and dimensions, then checks i.ytimg.com for a thumbnail. metadata_status is fetched, none, transient_failure, or failed. metadata_retryable? is true only for transient_failure. A fetched lookup is cached. Width and height set the aspect ratio when both are positive integers and the provider did not opt out."
+    },
+    {
+      name: "oembed lookup:",
+      required: "Optional",
+      default: ":oembed",
+      description: "Pass :itunes to request https://itunes.apple.com/lookup?id=... instead of an oEmbed url query. Apple Podcasts uses this. The id is the episode i parameter, or the show id in the canonical path. Episodes fill title, author, thumbnail, and duration in whole seconds. Shows leave duration blank."
     },
     {
       name: "oembed thumbnail_hosts:",

@@ -9,6 +9,8 @@ require "recording_studio_external_embed/provider"
 require "recording_studio_external_embed/oembed"
 require "recording_studio_external_embed/youtube"
 require "recording_studio_external_embed/vimeo"
+require "recording_studio_external_embed/spotify"
+require "recording_studio_external_embed/apple_podcasts"
 require "recording_studio_external_embed/helper"
 require "recording_studio_external_embed/engine"
 
@@ -67,7 +69,7 @@ module RecordingStudio
       end
 
       def providers
-        @providers ||= [YouTube.build, Vimeo.build].freeze
+        @providers ||= [YouTube.build, Vimeo.build, Spotify.build, ApplePodcasts.build].freeze
       end
 
       def append_provider(provider)
@@ -111,6 +113,6 @@ module RecordingStudio
       end
     end
 
-    private_constant :Ingress, :YouTube, :Vimeo
+    private_constant :Ingress, :YouTube, :Vimeo, :Spotify, :ApplePodcasts
   end
 end

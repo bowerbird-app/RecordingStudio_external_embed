@@ -63,6 +63,7 @@ module RecordingStudio
       end
 
       class Endpoint
+        LOOKUPS = %i[oembed itunes].freeze
         attr_reader :endpoint, :thumbnail_hosts, :width, :thumbnail_candidates
 
         def self.build(endpoint:, thumbnail_hosts:, **options)
@@ -79,7 +80,8 @@ module RecordingStudio
             description: options[:description],
             duration: options[:duration],
             dimensions: options.fetch(:dimensions, true),
-            thumbnail_candidates: checked_candidates(options[:thumbnail_candidates], hosts)
+            thumbnail_candidates: checked_candidates(options[:thumbnail_candidates], hosts),
+            lookup: checked_lookup(options[:lookup])
           }
         end
 
@@ -121,6 +123,13 @@ module RecordingStudio
           width
         end
 
+        def self.checked_lookup(lookup)
+          value = lookup || :oembed
+          return value if LOOKUPS.include?(value)
+
+          raise DefinitionError, "lookup is invalid"
+        end
+
         def self.checked_candidates(candidates, hosts)
           Array(candidates).map { |template| checked_candidate(template, hosts) }.freeze
         end
@@ -141,7 +150,7 @@ module RecordingStudio
         end
 
         private_class_method :new, :parsed_endpoint, :public_endpoint?, :public_name?, :ip_literal?,
-                             :checked_width, :checked_candidates, :checked_candidate, :settings
+                             :checked_width, :checked_lookup, :checked_candidates, :checked_candidate, :settings
 
         def initialize(endpoint, thumbnail_hosts, settings)
           @endpoint = endpoint
@@ -151,7 +160,12 @@ module RecordingStudio
           @duration = settings.fetch(:duration)
           @dimensions = settings.fetch(:dimensions)
           @thumbnail_candidates = settings.fetch(:thumbnail_candidates)
+          @lookup = settings.fetch(:lookup)
           freeze
+        end
+
+        def itunes?
+          @lookup == :itunes
         end
 
         def description?
@@ -199,6 +213,71 @@ module RecordingStudio
         end
 
         private_class_method :unsafe?, :coerced_ip, :unsafe_range?
+      end
+
+      class Query
+        def self.uri(endpoint, canonical_url)
+          new(endpoint, canonical_url).uri
+        end
+
+        def self.itunes_id(canonical_url)
+          new(nil, canonical_url).itunes_id
+        end
+
+        def initialize(endpoint, canonical_url)
+          @endpoint = endpoint
+          @canonical_url = canonical_url
+        end
+
+        def uri
+          parsed = URI.parse(@endpoint.endpoint)
+          pairs = pairs_for(parsed)
+          return nil unless pairs
+
+          parsed.query = URI.encode_www_form(pairs)
+          parsed if same_origin?(parsed)
+        rescue URI::InvalidURIError
+          nil
+        end
+
+        def itunes_id
+          parsed = URI.parse(@canonical_url)
+          episode = URI.decode_www_form(parsed.query.to_s).to_h["i"]
+          return episode if id?(episode)
+
+          show = parsed.path[%r{/id([A-Za-z0-9_-]{1,64})/?\z}, 1]
+          show if id?(show)
+        rescue URI::InvalidURIError
+          nil
+        end
+
+        private
+
+        def pairs_for(parsed)
+          return itunes_pairs if @endpoint.itunes?
+
+          params = URI.decode_www_form(parsed.query.to_s)
+          params << ["url", @canonical_url]
+          params << %w[format json]
+          params << ["width", @endpoint.width.to_s] if @endpoint.width
+          params
+        end
+
+        def itunes_pairs
+          id = itunes_id
+          return nil unless id
+
+          [["id", id]]
+        end
+
+        def same_origin?(parsed)
+          origin = URI.parse(@endpoint.endpoint)
+          parsed.is_a?(URI::HTTPS) && parsed.host == origin.host
+        end
+
+        def id?(value)
+          value.to_s.match?(Provider::ID_CHARSET)
+        end
       end
 
       class Gateway
@@ -270,25 +349,17 @@ module RecordingStudio
           return Presentation.for_status(:transient_failure) if code == 429 || (500..599).cover?(code)
           return Presentation.for_status(:failed) unless code == 200 && body
 
-          Metadata.read(body, endpoint: @endpoint)
+          Metadata.read(body, endpoint: @endpoint, lookup_id: lookup_id)
+        end
+
+        def lookup_id
+          return nil unless @endpoint.itunes?
+
+          Query.itunes_id(@canonical_url)
         end
 
         def request_uri
-          uri = URI.parse(@endpoint.endpoint)
-          uri.query = URI.encode_www_form(query_pairs(uri))
-          return nil unless uri.is_a?(URI::HTTPS) && uri.host == URI.parse(@endpoint.endpoint).host
-
-          uri
-        rescue URI::InvalidURIError
-          nil
-        end
-
-        def query_pairs(uri)
-          params = URI.decode_www_form(uri.query.to_s)
-          params << ["url", @canonical_url]
-          params << %w[format json]
-          params << ["width", @endpoint.width.to_s] if @endpoint.width
-          params
+          Query.uri(@endpoint, @canonical_url)
         end
 
         def resolve(host)
@@ -329,18 +400,20 @@ module RecordingStudio
       class Metadata
         DESCRIPTION_LIMIT = 5_000
 
-        def self.read(body, endpoint:)
-          new(body, endpoint).read
+        def self.read(body, endpoint:, lookup_id: nil)
+          new(body, endpoint, lookup_id).read
         end
 
-        def initialize(body, endpoint)
+        def initialize(body, endpoint, lookup_id = nil)
           @body = body
           @endpoint = endpoint
+          @lookup_id = lookup_id
         end
 
         def read
           data = parsed_hash
           return Presentation.for_status(:failed) unless data
+          return Catalog.read(data, endpoint: @endpoint, lookup_id: @lookup_id) if @endpoint.itunes?
 
           data.delete("html")
           present(data)
@@ -355,11 +428,11 @@ module RecordingStudio
 
         def attributes(data)
           {
-            title: clean_text(data["title"]),
+            title: Fields.clean_text(data["title"]),
             description: described(data),
-            author_name: clean_text(data["author_name"]),
-            author_url: https_url(data["author_url"]),
-            thumbnail_url: https_url(data["thumbnail_url"], hosts: @endpoint.thumbnail_hosts),
+            author_name: Fields.clean_text(data["author_name"]),
+            author_url: Fields.https_url(data["author_url"]),
+            thumbnail_url: Fields.https_url(data["thumbnail_url"], hosts: @endpoint.thumbnail_hosts),
             width: dimension(data["width"]),
             height: dimension(data["height"]),
             duration: seconds(data["duration"])
@@ -369,7 +442,7 @@ module RecordingStudio
         def described(data)
           return nil unless @endpoint.description?
 
-          clean_text(data["description"], limit: DESCRIPTION_LIMIT)
+          Fields.clean_text(data["description"], limit: DESCRIPTION_LIMIT)
         end
 
         def dimension(value)
@@ -396,6 +469,10 @@ module RecordingStudio
         rescue JSON::ParserError
           nil
         end
+      end
+
+      module Fields
+        module_function
 
         def clean_text(value, limit: 300)
           return nil unless value.is_a?(String)
@@ -414,6 +491,82 @@ module RecordingStudio
           uri.to_s
         rescue URI::InvalidURIError
           nil
+        end
+      end
+
+      class Catalog
+        ARTWORK_KEYS = %w[artworkUrl600 artworkUrl160 artworkUrl100 artworkUrl60 artworkUrl30].freeze
+
+        def self.read(data, endpoint:, lookup_id:)
+          new(data, endpoint, lookup_id).read
+        end
+
+        def initialize(data, endpoint, lookup_id)
+          @data = data
+          @endpoint = endpoint
+          @lookup_id = lookup_id.to_s
+        end
+
+        def read
+          row = selected
+          return Presentation.none unless row
+
+          presentation = Presentation.new(**attributes(row), metadata_status: :fetched)
+          presentation.data? ? presentation : Presentation.none
+        end
+
+        private
+
+        def selected
+          return nil if @lookup_id.empty?
+
+          results = @data["results"]
+          return nil unless results.is_a?(Array)
+
+          rows = results.select { |row| row.is_a?(Hash) }
+          rows.find { |row| row["trackId"].to_s == @lookup_id } || collection_row(rows)
+        end
+
+        def collection_row(rows)
+          rows.find { |row| row["collectionId"].to_s == @lookup_id && !row.key?("trackId") }
+        end
+
+        def attributes(row)
+          episode = row["kind"] == "podcast-episode"
+          {
+            title: title(row, episode),
+            author_name: Fields.clean_text(row["artistName"]),
+            thumbnail_url: artwork(row),
+            duration: episode ? seconds(row["trackTimeMillis"]) : nil
+          }
+        end
+
+        def title(row, episode)
+          names = episode ? %w[trackName collectionName] : %w[collectionName trackName]
+          names.each do |name|
+            text = Fields.clean_text(row[name])
+            return text if text
+          end
+          nil
+        end
+
+        def seconds(value)
+          return nil unless value.is_a?(Integer) && value >= 1_000
+
+          value / 1_000
+        end
+
+        def artwork(row)
+          artwork_keys(row).each do |key|
+            url = Fields.https_url(row[key], hosts: @endpoint.thumbnail_hosts)
+            return url if url
+          end
+          nil
+        end
+
+        def artwork_keys(row)
+          extras = row.keys.grep(/\AartworkUrl\d+\z/)
+          (ARTWORK_KEYS + extras).uniq.sort_by { |key| -key[/\d+/].to_i }
         end
       end
 

@@ -4,7 +4,7 @@
 
 `RecordingStudioEmbeddable` makes Recording Studio content embeddable on other sites. This gem does the other direction. It resolves and renders externally hosted content inside Recording Studio applications.
 
-The gem does not store embeds or download media. It does not call the YouTube Data API or a paid Vimeo API. YouTube reads the title from the public oEmbed endpoint and chooses a thumbnail on `i.ytimg.com` during that lookup. Vimeo reads title, description, duration, author, and thumbnail from its oEmbed endpoint. A provider that declares oEmbed fills title, author, and thumbnail from that free endpoint. Description and duration stay nil unless that provider asks for them.
+The gem does not store embeds or download media. It does not call the YouTube Data API, a paid Vimeo API, the Spotify Web API, or a private Apple API. YouTube reads the title from the public oEmbed endpoint and chooses a thumbnail on `i.ytimg.com` during that lookup. Vimeo reads title, description, duration, author, and thumbnail from its oEmbed endpoint. Spotify reads title and thumbnail from `https://open.spotify.com/oembed`. Apple Podcasts reads title, author, thumbnail, and episode duration from `https://itunes.apple.com/lookup?id=...`. A provider that declares oEmbed fills title, author, and thumbnail from that free endpoint. Description and duration stay nil unless that provider asks for them, and a field stays nil when the response does not include it.
 
 ## Install the gem
 
@@ -42,7 +42,7 @@ embed.description        # nil
 embed.duration           # nil
 ```
 
-`resolve` returns `RecordingStudio::ExternalEmbed::Embed` when a provider recognizes the URL. The embed carries `source_url`, `canonical_url`, `provider`, `provider_label`, `content_type`, `external_id`, `title`, `description`, `duration`, `author_name`, `author_url`, `thumbnail_url`, `embed_url`, `width`, `height`, `aspect_ratio`, and `metadata_status`. A provider leaves a field nil when it has no value for that field. YouTube fills `title` and `author_name` from oEmbed when that call succeeds, and leaves `description` and `duration` nil. It sets `thumbnail_url` to the first real image among `maxresdefault.jpg`, `sddefault.jpg`, and `https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg`. Vimeo fills title, description, duration, author, and thumbnail from oEmbed when that call succeeds. `duration` is a positive number of whole seconds, or nil. `metadata_retryable?` is true only when `metadata_status` is `:transient_failure`.
+`resolve` returns `RecordingStudio::ExternalEmbed::Embed` when a provider recognizes the URL. The embed carries `source_url`, `canonical_url`, `provider`, `provider_label`, `content_type`, `external_id`, `title`, `description`, `duration`, `author_name`, `author_url`, `thumbnail_url`, `embed_url`, `width`, `height`, `aspect_ratio`, and `metadata_status`. A provider leaves a field nil when it has no value for that field. YouTube fills `title` and `author_name` from oEmbed when that call succeeds, and leaves `description` and `duration` nil. It sets `thumbnail_url` to the first real image among `maxresdefault.jpg`, `sddefault.jpg`, and `https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg`. Vimeo fills title, description, duration, author, and thumbnail from oEmbed when that call succeeds. Spotify fills `title` and `thumbnail_url`. Its public oEmbed response does not include `author_name` or `duration`, so those stay nil unless a response actually includes them. Apple Podcasts fills `title`, `author_name`, and `thumbnail_url`. `duration` is whole seconds for an episode and nil for a show. `duration` is a positive number of whole seconds, or nil. `metadata_retryable?` is true only when `metadata_status` is `:transient_failure`.
 
 ## Render an embed
 
@@ -57,7 +57,7 @@ The helper emits one responsive wrapper and one iframe. The iframe `src` is `emb
 
 ## Recognize a YouTube URL
 
-YouTube and Vimeo are the built-in providers. These YouTube URL shapes resolve to the same video id and the same embed URL.
+YouTube, Vimeo, Spotify, and Apple Podcasts are the built-in providers. These YouTube URL shapes resolve to the same video id and the same embed URL.
 
 - `https://www.youtube.com/watch?v=VIDEO_ID`
 - `https://youtube.com/watch?v=VIDEO_ID`
@@ -95,6 +95,39 @@ The embed URL is `https://player.vimeo.com/video/VIDEO_ID`, plus `?h=HASH` when 
 
 Metadata comes from `https://vimeo.com/api/oembed.json`. No API key is required. The request sends `width=1920` so the thumbnail is large. The gateway copies `title`, `description`, `duration`, `author_name`, `author_url`, and `thumbnail_url`. `duration` is kept only when it is a positive integer. A thumbnail is kept only when its host is `i.vimeocdn.com`.
 
+## Recognize a Spotify URL
+
+These Spotify URL shapes resolve to an embed iframe. The id is 22 letters or digits. Extra query parameters such as `si` are ignored. `open.spotify.com.evil.example` is not Spotify.
+
+- `https://open.spotify.com/episode/EPISODE_ID`
+- `https://open.spotify.com/show/SHOW_ID`
+- `https://open.spotify.com/track/TRACK_ID`
+- `https://open.spotify.com/album/ALBUM_ID`
+- `https://open.spotify.com/playlist/PLAYLIST_ID`
+- `https://open.spotify.com/embed/episode/EPISODE_ID`
+- `https://open.spotify.com/intl-de/track/TRACK_ID`
+
+The content type is `:audio`. The frame starts at 3 by 1. When oEmbed returns both `width` and `height`, the aspect ratio is taken from those integers. The iframe is still sized from a long edge of 560.
+
+The embed URL is `https://open.spotify.com/embed/KIND/ID`. The canonical URL is `https://open.spotify.com/KIND/ID`. oEmbed `html` is discarded, so the iframe `src` is the embed URL.
+
+Metadata comes from `https://open.spotify.com/oembed`. No API key is required, and the Spotify Web API is not called. The gateway copies `title` and `thumbnail_url`. A thumbnail is kept only when its host is `i.scdn.co`. `author_name` and `duration` are copied only when the JSON includes them. `duration` must be a positive integer of seconds. The public oEmbed response does not include `author_name` or `duration`, so those fields stay nil. `description` stays nil even if the JSON has one. `author_url` stays nil unless the response includes an https URL.
+
+## Recognize an Apple Podcasts URL
+
+These Apple Podcasts URL shapes resolve to an embed iframe. The show id is the digits after `id` in the path. The episode id is the `i` query parameter. A country prefix such as `/us/` or `/gb/` is ignored. A show slug is ignored. `podcasts.apple.com.evil.example` is not Apple Podcasts.
+
+- `https://podcasts.apple.com/us/podcast/show-name/idSHOW_ID`
+- `https://podcasts.apple.com/us/podcast/idSHOW_ID`
+- `https://podcasts.apple.com/podcast/idSHOW_ID`
+- `https://www.podcasts.apple.com/gb/podcast/episode-name/idSHOW_ID?i=EPISODE_ID`
+
+The content type is `:audio`. The frame is 660 by 175. Lookup width and height are not copied.
+
+The show embed URL is `https://embed.podcasts.apple.com/us/podcast/idSHOW_ID`. An episode adds `?i=EPISODE_ID`. `external_id` is the show id. The canonical URL is `https://podcasts.apple.com/podcast/idSHOW_ID`, plus `?i=EPISODE_ID` for an episode.
+
+Metadata comes from `https://itunes.apple.com/lookup?id=...`. No API key is required. An episode lookup sends the `i` value. A show lookup sends the show id. The gateway does not send `url` or `format`. For an episode it copies `trackName` to `title`, `artistName` to `author_name`, and `trackTimeMillis / 1000` to `duration` when `kind` is `podcast-episode` and that division is a positive integer. For a show it copies `collectionName` to `title` and `artistName` to `author_name`, and leaves `duration` nil even if `trackTimeMillis` is present. `thumbnail_url` is `artworkUrl600`, or the largest `artworkUrl` whose host is `is1-ssl.mzstatic.com` through `is5-ssl.mzstatic.com`. `description` and `author_url` stay nil.
+
 ## See how a URL is resolved
 
 `RecordingStudio::ExternalEmbed.resolve` parses the URL, looks up the host, and asks that provider to build an embed.
@@ -103,7 +136,7 @@ Metadata comes from `https://vimeo.com/api/oembed.json`. No API key is required.
 2. The host is matched exactly. `youtube.com.evil.example` is not YouTube.
 3. The matching provider extracts an id with its own path or query rule.
 4. The provider fills `embed_url` and `canonical_url` from templates that contain that id. A `thumbnail` template, when declared, fills `thumbnail_url` the same way.
-5. If the provider declared an oEmbed endpoint, the gateway asks that endpoint for title, author, thumbnail, width, and height. YouTube and Vimeo both declare one. Vimeo also asks for description, duration, and `width=1920`. YouTube does not copy description, duration, or dimensions. An oEmbed thumbnail replaces the template thumbnail when the response includes one. YouTube then replaces that thumbnail with the first real `i.ytimg.com` candidate.
+5. If the provider declared an oEmbed endpoint, the gateway asks that endpoint for title, author, thumbnail, width, and height. YouTube, Vimeo, and Spotify declare one. Vimeo also asks for description, duration, and `width=1920`. Spotify asks for duration and copies it only when the response includes a positive integer. YouTube does not copy description, duration, or dimensions. Apple Podcasts uses the same gateway with `lookup: :itunes`, which requests `https://itunes.apple.com/lookup?id=...` and reads the iTunes result instead of oEmbed fields. An oEmbed thumbnail replaces the template thumbnail when the response includes one. YouTube then replaces that thumbnail with the first real `i.ytimg.com` candidate.
 
 A host with no provider returns an unsupported result. A known host with a missing or illegal id returns a malformed result. The result has no `embed_url` method, so a caller cannot render a half-built iframe.
 
@@ -117,7 +150,9 @@ oembed endpoint: "https://oembed.example.test/oembed", thumbnail_hosts: ["img.ex
 
 The endpoint must be `https` on a public DNS name, with no userinfo and no explicit port. The gateway resolves that name and refuses the request when any answer is loopback, private, link-local, or otherwise non-public. It connects to the checked address, follows no redirects, and stops at the configured byte limit. `open_timeout` defaults to 1 second. `read_timeout` defaults to 2 seconds. `max_bytes` defaults to 65536.
 
-The request sends the canonical URL, not the pasted URL, and asks for JSON. The gateway copies `title`, `author_name`, `author_url`, `thumbnail_url`, `width`, and `height`. It deletes `html`. A provider can also ask for `description` and `duration`, and can send a `width`. Vimeo does. Other providers do not, so a description or duration in their JSON stays nil. A thumbnail is kept only when its host is in `thumbnail_hosts`. When both `width` and `height` are positive integers, and the provider did not opt out, they replace the clause's aspect ratio. YouTube opts out, so Shorts stay portrait. The iframe is still built from `embed_url` and sized from that ratio. `resolve` does not raise when the lookup fails. The embed is still returned, with the metadata fields nil and the clause aspect ratio unchanged.
+The request sends the canonical URL, not the pasted URL, and asks for JSON. The gateway copies `title`, `author_name`, `author_url`, `thumbnail_url`, `width`, and `height`. It deletes `html`. A provider can also ask for `description` and `duration`, and can send a `width`. Vimeo asks for description, duration, and width. Spotify asks for duration. A description or duration stays nil when the provider did not ask for it, and it stays nil when the JSON omits it or the duration is not a positive integer. A thumbnail is kept only when its host is in `thumbnail_hosts`. When both `width` and `height` are positive integers, and the provider did not opt out, they replace the clause's aspect ratio. YouTube and Apple Podcasts opt out. YouTube Shorts stay portrait. The iframe is still built from `embed_url` and sized from that ratio. `resolve` does not raise when the lookup fails. The embed is still returned, with the metadata fields nil and the clause aspect ratio unchanged.
+
+`lookup: :itunes` changes the request. The gateway sends `id` and does not send `url` or `format`. The id is the canonical query parameter `i` when that value is present, otherwise the digits after `/id` in the canonical path. The JSON is an iTunes lookup document. `title` is `trackName` for a `podcast-episode` and `collectionName` for a show. `author_name` is `artistName`. `thumbnail_url` is the largest allowlisted `artworkUrl`. `duration` is `trackTimeMillis / 1000` for a podcast episode and nil for a show. `description` and `author_url` stay nil.
 
 `metadata_status` says how the lookup finished:
 
@@ -132,7 +167,7 @@ The request sends the canonical URL, not the pasted URL, and asks for JSON. The 
 
 A `:fetched` lookup is cached. The cache key is the provider and the canonical URL. The store is `config.cache` when set, otherwise `Rails.cache`. `config.cache_ttl` defaults to 12 hours. A cache hit reports `:fetched`. `:none`, `:transient_failure`, and `:failed` are not cached, so the next resolve tries again. `open_timeout` stays 1 second. `read_timeout` stays 2 seconds. `max_bytes` stays 65536. Entries written before this status existed are ignored.
 
-YouTube uses this path for the title and author, then checks thumbnail candidates on `i.ytimg.com` through the same guarded request. The chosen thumbnail is stored on the cached lookup. Vimeo uses oEmbed for title, description, duration, author, and thumbnail.
+YouTube uses this path for the title and author, then checks thumbnail candidates on `i.ytimg.com` through the same guarded request. The chosen thumbnail is stored on the cached lookup. Vimeo uses oEmbed for title, description, duration, author, and thumbnail. Spotify uses oEmbed for title and thumbnail. Apple Podcasts uses the iTunes lookup on the same guarded, cached path.
 
 ## Add a provider
 
@@ -182,7 +217,7 @@ The parser rejects `javascript:`, `data:`, and `file:` URLs. It also rejects use
 
 A provider cannot point `embed_url` at a host it did not declare. The iframe `src` is that constructed URL, escaped, and never a string of HTML from the visitor or from oEmbed. Titles are escaped. Remote HTML is not marked safe.
 
-A lookalike host such as `youtube.com.evil.example` or `vimeo.com.evil.example` does not match a built-in provider. A malformed video id or hash does not produce an embed URL.
+A lookalike host such as `youtube.com.evil.example`, `vimeo.com.evil.example`, `open.spotify.com.evil.example`, or `podcasts.apple.com.evil.example` does not match a built-in provider. A malformed id does not produce an embed URL.
 
 ## Handle an unsupported URL
 

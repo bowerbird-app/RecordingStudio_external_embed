@@ -8,10 +8,32 @@ class DummyExternalEmbedProvidersTest < ActiveSupport::TestCase
 
     assert_includes keys, :youtube
     assert_includes keys, :vimeo
+    assert_includes keys, :spotify
+    assert_includes keys, :apple_podcasts
     assert_includes keys, :loom
     assert_includes keys, :wistia
     assert_includes keys, :twitch
     assert_includes keys, :twitch_clip
+  end
+
+  test "dummy sample spotify and apple urls resolve to embed iframes" do
+    episode = RecordingStudio::ExternalEmbed.resolve("https://open.spotify.com/episode/4rOoJ6Egrf8K2IrywzwOMk")
+    show = RecordingStudio::ExternalEmbed.resolve("https://podcasts.apple.com/us/podcast/the-daily/id1200361736")
+    apple_episode = RecordingStudio::ExternalEmbed.resolve(
+      "https://podcasts.apple.com/us/podcast/the-daily/id1200361736?i=1000678901234"
+    )
+
+    assert episode.supported?
+    assert_equal :spotify, episode.provider
+    assert_equal "https://open.spotify.com/embed/episode/4rOoJ6Egrf8K2IrywzwOMk", episode.embed_url
+
+    assert show.supported?
+    assert_equal :apple_podcasts, show.provider
+    assert_equal "https://embed.podcasts.apple.com/us/podcast/id1200361736", show.embed_url
+    assert_nil show.duration
+
+    assert_equal :apple_podcasts, apple_episode.provider
+    assert_equal "https://embed.podcasts.apple.com/us/podcast/id1200361736?i=1000678901234", apple_episode.embed_url
   end
 
   test "dummy sample vimeo url resolves to player embed" do
