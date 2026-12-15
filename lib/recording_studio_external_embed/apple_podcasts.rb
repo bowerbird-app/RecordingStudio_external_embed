@@ -36,7 +36,9 @@ module RecordingStudio
         builder.oembed endpoint: "https://itunes.apple.com/lookup",
                        thumbnail_hosts: THUMBNAIL_HOSTS,
                        lookup: :itunes,
-                       dimensions: false
+                       dimensions: false,
+                       episode_entity: "podcastEpisode",
+                       episode_limit: Oembed::EpisodeList::LIMIT
       end
 
       def self.matches(matcher)
