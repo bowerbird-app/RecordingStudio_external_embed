@@ -4,7 +4,7 @@
 
 `RecordingStudioEmbeddable` makes Recording Studio content embeddable on other sites. This gem does the other direction. It resolves and renders externally hosted content inside Recording Studio applications.
 
-The gem does not store embeds or download media. It does not call the YouTube Data API or a paid Vimeo API. YouTube builds its thumbnail from the video id and does not make a request. A provider that declares oEmbed fills title, author, and thumbnail from that free endpoint.
+The gem does not store embeds or download media. It does not call the YouTube Data API or a paid Vimeo API. YouTube reads the title from the public oEmbed endpoint and chooses a thumbnail on `i.ytimg.com` during that lookup. Vimeo reads title, description, duration, author, and thumbnail from its oEmbed endpoint. A provider that declares oEmbed fills title, author, and thumbnail from that free endpoint. Description and duration stay nil unless that provider asks for them.
 
 ## Install the gem
 
@@ -36,11 +36,13 @@ embed.content_type   # :video
 embed.external_id    # "dQw4w9WgXcQ"
 embed.embed_url      # "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
 embed.aspect_ratio   # (16/9)
-embed.metadata_status     # :none
+embed.metadata_status     # :fetched when the YouTube lookup succeeds
 embed.metadata_retryable? # false
+embed.description        # nil
+embed.duration           # nil
 ```
 
-`resolve` returns `RecordingStudio::ExternalEmbed::Embed` when a provider recognizes the URL. The embed carries `source_url`, `canonical_url`, `provider`, `provider_label`, `content_type`, `external_id`, `title`, `description`, `author_name`, `author_url`, `thumbnail_url`, `embed_url`, `width`, `height`, `aspect_ratio`, and `metadata_status`. A provider leaves a field nil when it has no value for that field. YouTube leaves `title`, `description`, `author_name`, and `author_url` nil. It sets `thumbnail_url` to `https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg` from the video id, with no network call, and `metadata_status` is `:none`. Vimeo fills title, author, and thumbnail from oEmbed when that call succeeds. `metadata_retryable?` is true only when `metadata_status` is `:transient_failure`.
+`resolve` returns `RecordingStudio::ExternalEmbed::Embed` when a provider recognizes the URL. The embed carries `source_url`, `canonical_url`, `provider`, `provider_label`, `content_type`, `external_id`, `title`, `description`, `duration`, `author_name`, `author_url`, `thumbnail_url`, `embed_url`, `width`, `height`, `aspect_ratio`, and `metadata_status`. A provider leaves a field nil when it has no value for that field. YouTube fills `title` and `author_name` from oEmbed when that call succeeds, and leaves `description` and `duration` nil. It sets `thumbnail_url` to the first real image among `maxresdefault.jpg`, `sddefault.jpg`, and `https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg`. Vimeo fills title, description, duration, author, and thumbnail from oEmbed when that call succeeds. `duration` is a positive number of whole seconds, or nil. `metadata_retryable?` is true only when `metadata_status` is `:transient_failure`.
 
 ## Render an embed
 
@@ -69,7 +71,11 @@ YouTube and Vimeo are the built-in providers. These YouTube URL shapes resolve t
 
 Watch, youtu.be, and embed URLs use a 16 by 9 frame. Shorts use a 9 by 16 frame. Both content types are `:video`.
 
-The embed URL is always `https://www.youtube-nocookie.com/embed/VIDEO_ID`. The canonical URL is always `https://www.youtube.com/watch?v=VIDEO_ID`. The thumbnail URL is always `https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg`. That host is `i.ytimg.com`.
+The embed URL is always `https://www.youtube-nocookie.com/embed/VIDEO_ID`. The canonical URL is always `https://www.youtube.com/watch?v=VIDEO_ID`.
+
+Resolve asks `https://www.youtube.com/oembed` for the title and author. It does not send an API key, and it ignores `description`, `duration`, `width`, and `height` on that response. Shorts stay 9 by 16. Watch, youtu.be, and embed URLs stay 16 by 9.
+
+During the same lookup the gateway tries `https://i.ytimg.com/vi/VIDEO_ID/maxresdefault.jpg`, then `sddefault.jpg`, then `https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg`. It keeps the first response that is a real image. YouTube answers a missing size with HTTP 200 and a 120 by 90 placeholder, and that placeholder is skipped. The chosen URL is what `thumbnail_url` returns, and it is cached with the lookup, so a later page does not request the images again. A failed lookup does not probe. It still sets `thumbnail_url` to `https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg` from the video id. The thumbnail host is `i.ytimg.com`. Those requests use the same address guard as oEmbed.
 
 ## Recognize a Vimeo URL
 
@@ -87,7 +93,7 @@ The content type is `:video`. The frame starts at 16 by 9. When oEmbed returns b
 
 The embed URL is `https://player.vimeo.com/video/VIDEO_ID`, plus `?h=HASH` when the pasted URL included a hash. The canonical URL is `https://vimeo.com/VIDEO_ID`, or `https://vimeo.com/VIDEO_ID/HASH` for an unlisted video. oEmbed is requested with that canonical URL, which is what Vimeo needs for unlisted videos. The iframe `src` is always the embed URL. oEmbed `html` is discarded.
 
-Metadata comes from `https://vimeo.com/api/oembed.json`. No API key is required. A thumbnail is kept only when its host is `i.vimeocdn.com`.
+Metadata comes from `https://vimeo.com/api/oembed.json`. No API key is required. The request sends `width=1920` so the thumbnail is large. The gateway copies `title`, `description`, `duration`, `author_name`, `author_url`, and `thumbnail_url`. `duration` is kept only when it is a positive integer. A thumbnail is kept only when its host is `i.vimeocdn.com`.
 
 ## See how a URL is resolved
 
@@ -97,7 +103,7 @@ Metadata comes from `https://vimeo.com/api/oembed.json`. No API key is required.
 2. The host is matched exactly. `youtube.com.evil.example` is not YouTube.
 3. The matching provider extracts an id with its own path or query rule.
 4. The provider fills `embed_url` and `canonical_url` from templates that contain that id. A `thumbnail` template, when declared, fills `thumbnail_url` the same way.
-5. If the provider declared an oEmbed endpoint, the gateway asks that endpoint for title, author, thumbnail, width, and height. YouTube does not declare one. Vimeo does. An oEmbed thumbnail replaces the template thumbnail when the response includes one.
+5. If the provider declared an oEmbed endpoint, the gateway asks that endpoint for title, author, thumbnail, width, and height. YouTube and Vimeo both declare one. Vimeo also asks for description, duration, and `width=1920`. YouTube does not copy description, duration, or dimensions. An oEmbed thumbnail replaces the template thumbnail when the response includes one. YouTube then replaces that thumbnail with the first real `i.ytimg.com` candidate.
 
 A host with no provider returns an unsupported result. A known host with a missing or illegal id returns a malformed result. The result has no `embed_url` method, so a caller cannot render a half-built iframe.
 
@@ -111,7 +117,7 @@ oembed endpoint: "https://oembed.example.test/oembed", thumbnail_hosts: ["img.ex
 
 The endpoint must be `https` on a public DNS name, with no userinfo and no explicit port. The gateway resolves that name and refuses the request when any answer is loopback, private, link-local, or otherwise non-public. It connects to the checked address, follows no redirects, and stops at the configured byte limit. `open_timeout` defaults to 1 second. `read_timeout` defaults to 2 seconds. `max_bytes` defaults to 65536.
 
-The request sends the canonical URL, not the pasted URL, and asks for JSON. The gateway copies `title`, `author_name`, `author_url`, `thumbnail_url`, `width`, and `height`. It deletes `html`. A thumbnail is kept only when its host is in `thumbnail_hosts`. When both `width` and `height` are positive integers, they replace the clause's aspect ratio. The iframe is still built from `embed_url` and sized from that ratio. `resolve` does not raise when the lookup fails. The embed is still returned, with the metadata fields nil and the clause aspect ratio unchanged.
+The request sends the canonical URL, not the pasted URL, and asks for JSON. The gateway copies `title`, `author_name`, `author_url`, `thumbnail_url`, `width`, and `height`. It deletes `html`. A provider can also ask for `description` and `duration`, and can send a `width`. Vimeo does. Other providers do not, so a description or duration in their JSON stays nil. A thumbnail is kept only when its host is in `thumbnail_hosts`. When both `width` and `height` are positive integers, and the provider did not opt out, they replace the clause's aspect ratio. YouTube opts out, so Shorts stay portrait. The iframe is still built from `embed_url` and sized from that ratio. `resolve` does not raise when the lookup fails. The embed is still returned, with the metadata fields nil and the clause aspect ratio unchanged.
 
 `metadata_status` says how the lookup finished:
 
@@ -126,7 +132,7 @@ The request sends the canonical URL, not the pasted URL, and asks for JSON. The 
 
 A `:fetched` lookup is cached. The cache key is the provider and the canonical URL. The store is `config.cache` when set, otherwise `Rails.cache`. `config.cache_ttl` defaults to 12 hours. A cache hit reports `:fetched`. `:none`, `:transient_failure`, and `:failed` are not cached, so the next resolve tries again. `open_timeout` stays 1 second. `read_timeout` stays 2 seconds. `max_bytes` stays 65536. Entries written before this status existed are ignored.
 
-YouTube does not use this path. Its iframe URL and thumbnail URL are built from the video id. The thumbnail host is `i.ytimg.com`. Vimeo does use oEmbed.
+YouTube uses this path for the title and author, then checks thumbnail candidates on `i.ytimg.com` through the same guarded request. The chosen thumbnail is stored on the cached lookup. Vimeo uses oEmbed for title, description, duration, author, and thumbnail.
 
 ## Add a provider
 

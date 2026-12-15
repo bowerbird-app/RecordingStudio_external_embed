@@ -1,13 +1,33 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "json"
 require "uri"
 
 class ExternalEmbedResolveTest < Minitest::Test
   VIDEO_ID = "dQw4w9WgXcQ"
   EMBED_URL = "https://www.youtube-nocookie.com/embed/#{VIDEO_ID}".freeze
   CANONICAL_URL = "https://www.youtube.com/watch?v=#{VIDEO_ID}".freeze
-  THUMBNAIL_URL = "https://i.ytimg.com/vi/#{VIDEO_ID}/hqdefault.jpg".freeze
+  THUMBNAIL_URL = "https://i.ytimg.com/vi/#{VIDEO_ID}/maxresdefault.jpg".freeze
+
+  def setup
+    config = RecordingStudio::ExternalEmbed.configuration
+    config.resolver = ->(_host) { ["1.1.1.1"] }
+    config.http = lambda do |uri|
+      next [200, jpeg(1280, 720)] if uri.host == "i.ytimg.com"
+
+      body = { "title" => "Song", "width" => 200, "height" => 113, "description" => "lyrics", "duration" => 212 }
+      [200, body.to_json]
+    end
+    config.cache = nil
+  end
+
+  def teardown
+    config = RecordingStudio::ExternalEmbed.configuration
+    config.http = nil
+    config.resolver = nil
+    config.cache = nil
+  end
 
   def test_watch_url_resolves_to_a_youtube_video
     embed = RecordingStudio::ExternalEmbed.resolve("https://www.youtube.com/watch?v=#{VIDEO_ID}")
@@ -24,12 +44,13 @@ class ExternalEmbedResolveTest < Minitest::Test
     assert_equal CANONICAL_URL, embed.canonical_url
     assert_equal "https://www.youtube.com/watch?v=#{VIDEO_ID}", embed.source_url
     assert_equal THUMBNAIL_URL, embed.thumbnail_url
-    assert_nil embed.title
+    assert_equal "Song", embed.title
     assert_nil embed.description
+    assert_nil embed.duration
     assert_equal 560, embed.width
     assert_equal 315, embed.height
     assert_equal Rational(16, 9), embed.aspect_ratio
-    assert_equal :none, embed.metadata_status
+    assert_equal :fetched, embed.metadata_status
     assert_equal false, embed.metadata_retryable?
   end
 
@@ -72,26 +93,7 @@ class ExternalEmbedResolveTest < Minitest::Test
     assert_equal first, second
   end
 
-  def test_youtube_resolve_does_not_fetch
-    RecordingStudio::ExternalEmbed.configuration.http = lambda do |_uri|
-      flunk "YouTube resolve must not perform an HTTP request"
-    end
-
-    embed = RecordingStudio::ExternalEmbed.resolve("https://youtu.be/#{VIDEO_ID}")
-
-    assert_equal EMBED_URL, embed.embed_url
-    assert_equal THUMBNAIL_URL, embed.thumbnail_url
-    assert_equal :none, embed.metadata_status
-    assert_equal false, embed.metadata_retryable?
-  ensure
-    RecordingStudio::ExternalEmbed.configuration.http = nil
-  end
-
-  def test_youtube_urls_build_an_i_ytimg_thumbnail_without_a_request
-    RecordingStudio::ExternalEmbed.configuration.http = lambda do |_uri|
-      flunk "YouTube resolve must not perform an HTTP request"
-    end
-
+  def test_youtube_urls_keep_a_public_i_ytimg_thumbnail
     [
       "https://www.youtube.com/watch?v=#{VIDEO_ID}",
       "https://youtu.be/#{VIDEO_ID}",
@@ -104,10 +106,10 @@ class ExternalEmbedResolveTest < Minitest::Test
       assert_equal THUMBNAIL_URL, embed.thumbnail_url, url
       assert_equal "i.ytimg.com", thumbnail.host, url
       assert_nil thumbnail.userinfo, url
-      assert_equal :none, embed.metadata_status, url
+      assert_nil embed.description, url
+      assert_nil embed.duration, url
+      assert_equal :fetched, embed.metadata_status, url
     end
-  ensure
-    RecordingStudio::ExternalEmbed.configuration.http = nil
   end
 
   def test_lookalike_hosts_are_unsupported
@@ -172,5 +174,12 @@ class ExternalEmbedResolveTest < Minitest::Test
       assert_equal ["That URL can't be embedded."], result.errors, input.inspect
       refute_respond_to result, :embed_url
     end
+  end
+
+  def jpeg(width, height)
+    [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08,
+     (height >> 8) & 0xFF, height & 0xFF,
+     (width >> 8) & 0xFF, width & 0xFF,
+     0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9].pack("C*")
   end
 end

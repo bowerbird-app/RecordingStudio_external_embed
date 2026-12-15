@@ -97,13 +97,13 @@
       name: "thumbnail(template)",
       required: "Optional",
       default: "None",
-      description: "HTTPS URL with exactly one {id} on a thumbnail_host. Filled from the video id with no request. YouTube uses https://i.ytimg.com/vi/{id}/hqdefault.jpg. An oEmbed thumbnail replaces it when present."
+      description: "HTTPS URL with exactly one {id} on a thumbnail_host. Used when a lookup does not supply a thumbnail. YouTube's failed-lookup fallback is https://i.ytimg.com/vi/{id}/hqdefault.jpg. An oEmbed thumbnail replaces it when present."
     },
     {
       name: "oembed endpoint:",
       required: "Optional",
       default: "None",
-      description: "Public HTTPS oEmbed JSON endpoint. The gateway copies title, author, thumbnail, width, and height, then deletes html. metadata_status is fetched, none, transient_failure, or failed. metadata_retryable? is true only for transient_failure. A fetched lookup is cached. Width and height set the aspect ratio when both are positive integers."
+      description: "Public HTTPS oEmbed JSON endpoint. The gateway copies title, author, thumbnail, width, and height, then deletes html. Vimeo also copies description and duration and sends width 1920. YouTube copies the title, skips description, duration, and dimensions, then checks i.ytimg.com for a thumbnail. metadata_status is fetched, none, transient_failure, or failed. metadata_retryable? is true only for transient_failure. A fetched lookup is cached. Width and height set the aspect ratio when both are positive integers and the provider did not opt out."
     },
     {
       name: "oembed thumbnail_hosts:",

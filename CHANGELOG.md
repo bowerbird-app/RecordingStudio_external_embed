@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- Vimeo oEmbed now copies `description` and `duration` (whole seconds) and requests `width=1920`, so `thumbnail_url` is a high-resolution image on `i.vimeocdn.com`.
+- YouTube resolve uses the public oEmbed endpoint for the title and author. It does not call the YouTube Data API. `description` and `duration` stay nil. oEmbed width and height are not applied, so Shorts stay 9 by 16.
+- YouTube picks `thumbnail_url` once during that lookup: `maxresdefault.jpg`, then `sddefault.jpg`, then `hqdefault.jpg` on `i.ytimg.com`. A 120 by 90 placeholder is skipped. The chosen URL is cached with the lookup for 12 hours. A failed lookup still uses the `hqdefault.jpg` template and does not probe.
+- `Embed` now has `duration`. Other providers still leave `description` and `duration` nil.
+- Development Ruby is 3.3.14. Lockfiles move `rack` to 3.2.9, `puma` to 8.2.0, `websocket-driver` to 0.9.2, and `websocket-extensions` to 0.3.0. The dummy moves `image_processing` to `~> 2.0` (2.3.1), `net-ssh` to 7.3.10, and `brakeman` to 8.1.1.
+- Compare [v0.7.0...v0.8.0](https://github.com/bowerbird-app/RecordingStudio_external_embed/compare/v0.7.0...v0.8.0).
+
 ## 0.7.0
 
 - Pin development and dummy Recording Studio to `v7.8.0` (`~> 7.8`) and Flatpack to `v0.2.0` (`~> 0.2`).

@@ -22,8 +22,15 @@ class ExternalEmbedProviderTest < Minitest::Test
 
     assert_equal false, result.supported?
     assert_equal :unsupported, result.reason
+    config = RecordingStudio::ExternalEmbed.configuration
+    config.resolver = ->(_host) { ["1.1.1.1"] }
+    config.http = ->(_uri) { [404, ""] }
     restored = RecordingStudio::ExternalEmbed.resolve("https://youtu.be/dQw4w9WgXcQ")
     assert_equal "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", restored.embed_url
+  ensure
+    config = RecordingStudio::ExternalEmbed.configuration
+    config.http = nil
+    config.resolver = nil
   end
 
   def test_register_rejects_a_duplicate_host

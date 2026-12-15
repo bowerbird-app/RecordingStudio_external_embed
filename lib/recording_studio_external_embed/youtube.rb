@@ -7,6 +7,7 @@ module RecordingStudio
       WATCH_HOSTS = %w[www.youtube.com youtube.com m.youtube.com].freeze
       SHORT_HOSTS = %w[youtu.be www.youtu.be].freeze
       HOSTS = (WATCH_HOSTS + SHORT_HOSTS).freeze
+      THUMBNAIL_SIZES = %w[maxresdefault sddefault hqdefault].freeze
 
       def self.build
         Provider.define(:youtube) { YouTube.apply(self) }
@@ -20,8 +21,20 @@ module RecordingStudio
         builder.embeds_as "https://www.youtube-nocookie.com/embed/{id}"
         builder.canonical "https://www.youtube.com/watch?v={id}"
         builder.thumbnail "https://i.ytimg.com/vi/{id}/hqdefault.jpg"
+        declare_oembed(builder)
         landscape_match(builder)
         portrait_match(builder)
+      end
+
+      def self.declare_oembed(builder)
+        builder.oembed endpoint: "https://www.youtube.com/oembed",
+                       thumbnail_hosts: ["i.ytimg.com"],
+                       dimensions: false,
+                       thumbnail_candidates: thumbnail_candidates
+      end
+
+      def self.thumbnail_candidates
+        THUMBNAIL_SIZES.map { |name| "https://i.ytimg.com/vi/{id}/#{name}.jpg" }
       end
 
       def self.landscape_match(builder)

@@ -7,7 +7,7 @@ module RecordingStudio
     class Embed
       ATTRIBUTES = %i[
         source_url canonical_url provider provider_label content_type external_id
-        title description author_name author_url thumbnail_url embed_url
+        title description duration author_name author_url thumbnail_url embed_url
         width height aspect_ratio metadata_status
       ].freeze
       METADATA_STATUSES = %i[fetched none transient_failure failed].freeze
@@ -59,6 +59,7 @@ module RecordingStudio
         require_symbol(provider, "provider is invalid")
         require_symbol(content_type, "content type is invalid")
         require_external_id
+        require_duration
         require_dimensions
         require_metadata_status
         drop_untrusted_urls
@@ -76,6 +77,12 @@ module RecordingStudio
         return if external_id.is_a?(String) && external_id.match?(ID_PATTERN)
 
         raise ArgumentError, "external id is invalid"
+      end
+
+      def require_duration
+        return if duration.nil? || positive_integer?(duration)
+
+        raise ArgumentError, "duration is invalid"
       end
 
       def require_dimensions

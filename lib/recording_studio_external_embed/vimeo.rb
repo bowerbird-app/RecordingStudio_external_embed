@@ -26,7 +26,11 @@ module RecordingStudio
         builder.label "Vimeo"
         builder.embeds_as EMBED
         builder.canonical CANONICAL
-        builder.oembed endpoint: "https://vimeo.com/api/oembed.json", thumbnail_hosts: ["i.vimeocdn.com"]
+        builder.oembed endpoint: "https://vimeo.com/api/oembed.json",
+                       thumbnail_hosts: ["i.vimeocdn.com"],
+                       width: 1920,
+                       description: true,
+                       duration: true
         builder.match(content_type: :video, aspect: Rational(16, 9)) { Vimeo.matches(self) }
       end
 

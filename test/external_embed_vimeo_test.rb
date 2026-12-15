@@ -146,14 +146,17 @@ class ExternalEmbedVimeoTest < Minitest::Test
     assert_equal "Vimeo title", embed.title
     assert_equal "Ada", embed.author_name
     assert_equal "https://vimeo.com/ada", embed.author_url
-    assert_equal "https://i.vimeocdn.com/video/123_640.jpg", embed.thumbnail_url
-    assert_nil embed.description
+    assert_equal "https://i.vimeocdn.com/video/123_1920.jpg", embed.thumbnail_url
+    assert_equal "A quiet river", embed.description
+    assert_equal 81, embed.duration
     refute_includes embed.embed_url, "stolen"
     query = URI.decode_www_form(@calls.fetch(0).query).to_h
     assert_equal CANONICAL_URL, query["url"]
     assert_equal "json", query["format"]
+    assert_equal "1920", query["width"]
     assert_equal "vimeo.com", @calls.fetch(0).host
     assert_equal "/api/oembed.json", @calls.fetch(0).path
+    assert_equal 1, @calls.size
     assert_equal :fetched, embed.metadata_status
     assert_equal false, embed.metadata_retryable?
   end
@@ -188,6 +191,31 @@ class ExternalEmbedVimeoTest < Minitest::Test
     assert_equal Rational(1, 1), embed.aspect_ratio
     assert_equal 560, embed.width
     assert_equal 560, embed.height
+  end
+
+  def test_duration_is_nil_unless_it_is_a_positive_integer
+    [0, -4, 1.5, "81", nil].each do |duration|
+      body = payload.merge("duration" => duration)
+      RecordingStudio::ExternalEmbed.configuration.http = ->(_uri) { [200, body.to_json] }
+
+      embed = RecordingStudio::ExternalEmbed.resolve("https://vimeo.com/#{VIDEO_ID}")
+
+      assert_nil embed.duration, duration.inspect
+      assert_equal "A quiet river", embed.description
+    end
+  end
+
+  def test_description_drops_markup_and_keeps_a_long_blurb
+    blurb = "A #{'long ' * 80}river <b>scene</b>"
+    body = payload.merge("description" => blurb)
+    RecordingStudio::ExternalEmbed.configuration.http = ->(_uri) { [200, body.to_json] }
+
+    embed = RecordingStudio::ExternalEmbed.resolve("https://vimeo.com/#{VIDEO_ID}")
+
+    refute_includes embed.description, "<"
+    refute_includes embed.description, ">"
+    assert_includes embed.description, "river bscene/b"
+    assert_operator embed.description.length, :>, 300
   end
 
   def test_missing_or_non_numeric_dimensions_keep_the_default_aspect
@@ -286,11 +314,12 @@ class ExternalEmbedVimeoTest < Minitest::Test
       "title" => "Vimeo title",
       "author_name" => "Ada",
       "author_url" => "https://vimeo.com/ada",
-      "thumbnail_url" => "https://i.vimeocdn.com/video/123_640.jpg",
+      "thumbnail_url" => "https://i.vimeocdn.com/video/123_1920.jpg",
       "html" => "<iframe src=\"https://player.vimeo.com/video/999?h=stolen\"></iframe>",
       "width" => 640,
       "height" => 360,
-      "description" => "not copied"
+      "description" => "A quiet river",
+      "duration" => 81
     }
   end
 

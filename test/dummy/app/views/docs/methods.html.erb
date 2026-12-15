@@ -36,6 +36,7 @@
     <code class="text-(--surface-content-color)">external_id</code>,
     <code class="text-(--surface-content-color)">title</code>,
     <code class="text-(--surface-content-color)">description</code>,
+    <code class="text-(--surface-content-color)">duration</code>,
     <code class="text-(--surface-content-color)">author_name</code>,
     <code class="text-(--surface-content-color)">author_url</code>,
     <code class="text-(--surface-content-color)">thumbnail_url</code>,
@@ -68,8 +69,8 @@
   <%= render FlatPack::CodeBlock::Component.new(
     language: :erb,
     code: <<~CODE
-      <%%= recording_studio_external_embed(embed) %>
-      <%%= recording_studio_external_embed("https://youtu.be/dQw4w9WgXcQ") %>
+      <%= recording_studio_external_embed(embed) #{ "%" + ">" }
+      <%= recording_studio_external_embed("https://youtu.be/dQw4w9WgXcQ") #{ "%" + ">" }
     CODE
   ) %>
 
