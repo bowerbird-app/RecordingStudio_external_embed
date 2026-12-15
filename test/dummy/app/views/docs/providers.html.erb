@@ -55,7 +55,10 @@
     Episode, show, track, album, and playlist URLs resolve.
     <code class="text-(--surface-content-color)">title</code> and
     <code class="text-(--surface-content-color)">thumbnail_url</code> come from that response when the thumbnail host is
-    <code class="text-(--surface-content-color)">i.scdn.co</code>.
+    <code class="text-(--surface-content-color)">i.scdn.co</code>,
+    <code class="text-(--surface-content-color)">image-cdn-ak.spotifycdn.com</code>,
+    <code class="text-(--surface-content-color)">image-cdn-fa.spotifycdn.com</code>, or
+    <code class="text-(--surface-content-color)">mosaic.scdn.co</code>.
     The iframe is <code class="text-(--surface-content-color)">https://open.spotify.com/embed/KIND/ID</code>.
     <code class="text-(--surface-content-color)">author_name</code> and
     <code class="text-(--surface-content-color)">duration</code> stay blank because the public oEmbed response does not
@@ -66,7 +69,7 @@
     Apple Podcasts asks <code class="text-(--surface-content-color)">https://itunes.apple.com/lookup?id=...</code> with no API key.
     Show URLs use the id in the path. Episode URLs also use <code class="text-(--surface-content-color)">?i=</code>.
     Episodes fill title (<code class="text-(--surface-content-color)">trackName</code>), author
-    (<code class="text-(--surface-content-color)">artistName</code>), thumbnail
+    (<code class="text-(--surface-content-color)">collectionName</code>), thumbnail
     (<code class="text-(--surface-content-color)">artworkUrl600</code> or the largest allowlisted artwork), and duration
     in whole seconds. Shows fill title, author, and thumbnail, and leave duration blank.
     The iframe is <code class="text-(--surface-content-color)">https://embed.podcasts.apple.com/us/podcast/idSHOW_ID</code>.

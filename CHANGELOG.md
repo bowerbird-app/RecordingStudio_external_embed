@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2
+
+- Apple Podcasts episode `author_name` is the show name, `collectionName` on the episode row. This applies to a direct episode lookup and to the show episode list used when that lookup is empty. `author_name` stays nil when `collectionName` is absent. Show URLs still use `artistName`.
+- Spotify `thumbnail_url` is kept for `i.scdn.co`, `image-cdn-ak.spotifycdn.com`, `image-cdn-fa.spotifycdn.com`, and `mosaic.scdn.co`. Those are the hosts the public oEmbed endpoint returns. A thumbnail on any other host stays nil.
+- Compare [v0.9.1...v0.9.2](https://github.com/bowerbird-app/RecordingStudio_external_embed/compare/v0.9.1...v0.9.2).
+
 ## 0.9.1
 
 - Apple Podcasts episode URLs whose `https://itunes.apple.com/lookup?id=EPISODE` result is empty now look up that show with `id=SHOW&entity=podcastEpisode&limit=200`. 200 is the iTunes maximum. The row whose `trackId` equals the episode id fills `title`, `author_name`, `thumbnail_url`, and `duration` with the same rules as a direct episode lookup. `author_name` stays nil when that row has no `artistName`.

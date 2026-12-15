@@ -77,6 +77,7 @@ class ExternalEmbedApplePodcastsTest < Minitest::Test
 
     assert_equal "The interview", embed.title
     assert_equal "The Daily", embed.author_name
+    refute_equal "Not the show", embed.author_name
     assert_equal ART_600, embed.thumbnail_url
     assert_equal 1_801, embed.duration
     assert_nil embed.description
@@ -96,11 +97,12 @@ class ExternalEmbedApplePodcastsTest < Minitest::Test
     row = @body.fetch("results").find { |item| item["collectionType"] == "Podcast" }
     row["trackTimeMillis"] = 1_801_500
     row["trackName"] = "Not the show"
+    row["artistName"] = "The New York Times"
 
     embed = resolve_show
 
     assert_equal "The Daily", embed.title
-    assert_equal "The Daily", embed.author_name
+    assert_equal "The New York Times", embed.author_name
     assert_equal ART_600, embed.thumbnail_url
     assert_nil embed.duration
     assert_nil embed.description
@@ -121,7 +123,8 @@ class ExternalEmbedApplePodcastsTest < Minitest::Test
           "kind" => "podcast-episode",
           "trackId" => EPISODE_ID.to_i,
           "collectionId" => SHOW_ID.to_i,
-          "collectionName" => "The Daily",
+          "trackName" => "The interview",
+          "artistName" => "Not the show",
           "description" => "Shownotes",
           "artistViewUrl" => "https://podcasts.apple.com/us/podcast/id#{SHOW_ID}",
           "trackTimeMillis" => 500,
@@ -132,7 +135,7 @@ class ExternalEmbedApplePodcastsTest < Minitest::Test
 
     embed = resolve_episode
 
-    assert_equal "The Daily", embed.title
+    assert_equal "The interview", embed.title
     assert_nil embed.author_name
     assert_nil embed.thumbnail_url
     assert_nil embed.duration
@@ -196,7 +199,7 @@ class ExternalEmbedApplePodcastsTest < Minitest::Test
 
     assert_equal EXAMPLE_EMBED, embed.embed_url
     assert_equal "How a Tiny Chip Became America's Biggest Weapon", embed.title
-    assert_equal "The New York Times", embed.author_name
+    assert_equal "The Daily", embed.author_name
     assert_equal ART_600, embed.thumbnail_url
     assert_equal 2_061, embed.duration
     assert_nil embed.description
@@ -209,6 +212,20 @@ class ExternalEmbedApplePodcastsTest < Minitest::Test
     assert_equal 2, @calls.size
   end
 
+  def test_a_show_list_episode_without_a_show_name_leaves_the_author_nil
+    body = list_with_example
+    episode = body.fetch("results").find { |row| row["kind"] == "podcast-episode" }
+    episode.delete("collectionName")
+    episode["artistName"] = "Not the show"
+    script_http(empty_lookup, body)
+
+    embed = resolve_example
+
+    assert_equal "How a Tiny Chip Became America's Biggest Weapon", embed.title
+    assert_nil embed.author_name
+    assert_equal 2, @calls.size
+  end
+
   def test_a_show_episode_list_larger_than_the_default_cap_is_read
     body = list_with_example
     body.fetch("results").last["description"] = "n" * 70_000
@@ -218,7 +235,7 @@ class ExternalEmbedApplePodcastsTest < Minitest::Test
     embed = resolve_example
 
     assert_equal "How a Tiny Chip Became America's Biggest Weapon", embed.title
-    assert_equal "The New York Times", embed.author_name
+    assert_equal "The Daily", embed.author_name
     assert_equal ART_600, embed.thumbnail_url
     assert_equal 2_061, embed.duration
   end
@@ -303,7 +320,7 @@ class ExternalEmbedApplePodcastsTest < Minitest::Test
     second = resolve_example
 
     assert_equal 2_061, first.duration
-    assert_equal "The New York Times", second.author_name
+    assert_equal "The Daily", second.author_name
     assert_equal ART_600, second.thumbnail_url
     assert_equal :fetched, second.metadata_status
     assert_equal 1, cache.writes.size
@@ -506,7 +523,7 @@ class ExternalEmbedApplePodcastsTest < Minitest::Test
           "collectionId" => SHOW_ID.to_i,
           "trackName" => "The interview",
           "collectionName" => "The Daily",
-          "artistName" => "The Daily",
+          "artistName" => "Not the show",
           "artworkUrl600" => ART_600,
           "artworkUrl100" => ART_100,
           "trackTimeMillis" => 1_801_500,

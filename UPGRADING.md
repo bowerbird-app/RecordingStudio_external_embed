@@ -1,5 +1,11 @@
 # Upgrading
 
+## 0.9.2
+
+Apple Podcasts episode `author_name` is `collectionName` from the episode row, the show name. A direct episode hit and the show-list fallback use the same field. `artistName` is no longer copied onto an episode. When `collectionName` is missing, `author_name` stays nil. Show URLs still copy `artistName`. Cached episode lookups from 0.9.1 keep a nil author until `config.cache_ttl` expires. The default is 12 hours.
+
+Spotify thumbnails are kept when the host is `i.scdn.co`, `image-cdn-ak.spotifycdn.com`, `image-cdn-fa.spotifycdn.com`, or `mosaic.scdn.co`. `i.scdn.co` was already allowed. The other three are what `https://open.spotify.com/oembed` returns now. Any other host is still dropped. No configuration change is required.
+
 ## 0.9.1
 
 An Apple Podcasts episode whose `https://itunes.apple.com/lookup?id=EPISODE` result is empty is looked up again as `https://itunes.apple.com/lookup?id=SHOW&entity=podcastEpisode&limit=200`. 200 is the iTunes maximum. The matching `trackId` fills title, author, thumbnail, and duration. A missing `trackId` uses the show row from that same response, and duration stays nil. If that row is missing too, the fields stay nil. Nothing is guessed.

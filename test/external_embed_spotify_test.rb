@@ -116,6 +116,16 @@ class ExternalEmbedSpotifyTest < Minitest::Test
     assert_equal :fetched, embed.metadata_status
   end
 
+  def test_thumbnails_are_kept_for_each_spotify_artwork_host
+    %w[i.scdn.co image-cdn-ak.spotifycdn.com image-cdn-fa.spotifycdn.com mosaic.scdn.co].each do |host|
+      @payload = payload.merge("thumbnail_url" => "https://#{host}/image/cover.jpg")
+
+      embed = resolve_episode
+
+      assert_equal "https://#{host}/image/cover.jpg", embed.thumbnail_url, host
+    end
+  end
+
   def test_missing_dimensions_keep_the_clause_aspect_ratio
     @payload = payload.dup
     @payload.delete("width")

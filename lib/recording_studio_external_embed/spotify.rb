@@ -5,6 +5,12 @@ module RecordingStudio
     module Spotify
       ID = "[0-9A-Za-z]{22}"
       HOSTS = %w[open.spotify.com].freeze
+      THUMBNAIL_HOSTS = %w[
+        i.scdn.co
+        image-cdn-ak.spotifycdn.com
+        image-cdn-fa.spotifycdn.com
+        mosaic.scdn.co
+      ].freeze
       KINDS = %w[episode show track album playlist].freeze
       FRAME = Rational(3, 1)
 
@@ -18,7 +24,7 @@ module RecordingStudio
         builder.embeds_as embed_template("episode")
         builder.canonical canonical_template("episode")
         builder.oembed endpoint: "https://open.spotify.com/oembed",
-                       thumbnail_hosts: ["i.scdn.co"],
+                       thumbnail_hosts: THUMBNAIL_HOSTS,
                        duration: true
         builder.match(content_type: :audio, aspect: FRAME) { Spotify.matches(self) }
       end
