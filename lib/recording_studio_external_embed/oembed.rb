@@ -11,7 +11,8 @@ module RecordingStudio
   module ExternalEmbed
     module Oembed
       class Presentation
-        attr_reader :title, :author_name, :author_url, :thumbnail_url, :width, :height, :metadata_status
+        attr_reader :title, :description, :author_name, :author_url, :thumbnail_url, :width, :height,
+                    :duration, :metadata_status, :checked_thumbnails
 
         def self.none
           for_status(:none)
@@ -22,20 +23,23 @@ module RecordingStudio
         end
 
         def initialize(**attrs)
-          @title = attrs[:title]
-          @author_name = attrs[:author_name]
-          @author_url = attrs[:author_url]
-          @thumbnail_url = attrs[:thumbnail_url]
-          @width = attrs[:width]
-          @height = attrs[:height]
-          @metadata_status = attrs[:metadata_status]
+          assign(attrs)
+          @checked_thumbnails = attrs.fetch(:checked_thumbnails, false)
           raise ArgumentError, "metadata status is invalid" unless known_status?
 
           freeze
         end
 
+        def with(thumbnail_url:, checked_thumbnails:)
+          self.class.new(
+            title: title, description: description, author_name: author_name, author_url: author_url,
+            thumbnail_url: thumbnail_url, width: width, height: height, duration: duration,
+            metadata_status: metadata_status, checked_thumbnails: checked_thumbnails
+          )
+        end
+
         def data?
-          title || author_name || author_url || thumbnail_url || width || height
+          named? || thumbnail_url || width || height || duration
         end
 
         def cacheable?
@@ -47,17 +51,36 @@ module RecordingStudio
         def known_status?
           Embed::METADATA_STATUSES.include?(metadata_status)
         end
+
+        def named?
+          title || description || author_name || author_url
+        end
+
+        def assign(attrs)
+          names = %i[title description author_name author_url thumbnail_url width height duration metadata_status]
+          names.each { |name| instance_variable_set(:"@#{name}", attrs[name]) }
+        end
       end
 
       class Endpoint
-        attr_reader :endpoint, :thumbnail_hosts
+        attr_reader :endpoint, :thumbnail_hosts, :width, :thumbnail_candidates
 
-        def self.build(endpoint:, thumbnail_hosts:)
+        def self.build(endpoint:, thumbnail_hosts:, **options)
           parsed_endpoint(endpoint)
           hosts = Array(thumbnail_hosts).map { |name| name.to_s.downcase }
           raise DefinitionError, "thumbnail host is invalid" unless hosts.all? { |name| public_name?(name) }
 
-          new(endpoint, hosts.freeze)
+          new(endpoint, hosts.freeze, settings(options, hosts))
+        end
+
+        def self.settings(options, hosts)
+          {
+            width: checked_width(options[:width]),
+            description: options[:description],
+            duration: options[:duration],
+            dimensions: options.fetch(:dimensions, true),
+            thumbnail_candidates: checked_candidates(options[:thumbnail_candidates], hosts)
+          }
         end
 
         def self.parsed_endpoint(endpoint)
@@ -91,12 +114,56 @@ module RecordingStudio
           false
         end
 
-        private_class_method :new, :parsed_endpoint, :public_endpoint?, :public_name?, :ip_literal?
+        def self.checked_width(width)
+          return nil if width.nil?
+          raise DefinitionError, "oEmbed width is invalid" unless width.is_a?(Integer) && width.positive?
 
-        def initialize(endpoint, thumbnail_hosts)
+          width
+        end
+
+        def self.checked_candidates(candidates, hosts)
+          Array(candidates).map { |template| checked_candidate(template, hosts) }.freeze
+        end
+
+        def self.checked_candidate(template, hosts)
+          sample = template.to_s.sub("{id}", "placeholder")
+          uri = URI.parse(sample)
+          valid = template.is_a?(String) && template.scan("{id}").size == 1 && public_thumbnail?(uri, hosts)
+          return template if valid
+
+          raise DefinitionError, "thumbnail candidate is invalid"
+        rescue URI::InvalidURIError
+          raise DefinitionError, "thumbnail candidate is invalid"
+        end
+
+        def self.public_thumbnail?(uri, hosts)
+          uri.is_a?(URI::HTTPS) && uri.userinfo.nil? && hosts.include?(uri.host) && (uri.port.nil? || uri.port == 443)
+        end
+
+        private_class_method :new, :parsed_endpoint, :public_endpoint?, :public_name?, :ip_literal?,
+                             :checked_width, :checked_candidates, :checked_candidate, :settings
+
+        def initialize(endpoint, thumbnail_hosts, settings)
           @endpoint = endpoint
           @thumbnail_hosts = thumbnail_hosts
+          @width = settings.fetch(:width)
+          @description = settings.fetch(:description)
+          @duration = settings.fetch(:duration)
+          @dimensions = settings.fetch(:dimensions)
+          @thumbnail_candidates = settings.fetch(:thumbnail_candidates)
           freeze
+        end
+
+        def description?
+          @description
+        end
+
+        def duration?
+          @duration
+        end
+
+        def dimensions?
+          @dimensions
         end
       end
 
@@ -135,21 +202,24 @@ module RecordingStudio
       end
 
       class Gateway
-        def self.lookup(endpoint, canonical_url, provider:)
-          new(endpoint, canonical_url, provider).lookup
+        attr_reader :endpoint, :external_id
+
+        def self.lookup(endpoint, canonical_url, provider:, external_id: nil)
+          new(endpoint, canonical_url, provider, external_id).lookup
         end
 
-        def initialize(endpoint, canonical_url, provider)
+        def initialize(endpoint, canonical_url, provider, external_id = nil)
           @endpoint = endpoint
           @canonical_url = canonical_url
           @provider = provider
+          @external_id = external_id
         end
 
         def lookup
           cached = ResponseCache.read(@provider, @canonical_url)
           return cached if cached
 
-          presentation = retrieve
+          presentation = fetched
           ResponseCache.write(@provider, @canonical_url, presentation) if presentation.cacheable?
           presentation
         rescue JSON::ParserError
@@ -159,7 +229,20 @@ module RecordingStudio
           Presentation.for_status(:transient_failure)
         end
 
+        def read_pinned(uri, address) = (@address = address) && fetch(uri)
+
+        def resolve_host(host)
+          resolve(host)
+        end
+
         private
+
+        def fetched
+          presentation = retrieve
+          return presentation unless presentation.cacheable?
+
+          ThumbnailProbe.call(self, presentation)
+        end
 
         def retrieve
           uri = request_uri
@@ -187,20 +270,25 @@ module RecordingStudio
           return Presentation.for_status(:transient_failure) if code == 429 || (500..599).cover?(code)
           return Presentation.for_status(:failed) unless code == 200 && body
 
-          Metadata.read(body, thumbnail_hosts: @endpoint.thumbnail_hosts)
+          Metadata.read(body, endpoint: @endpoint)
         end
 
         def request_uri
           uri = URI.parse(@endpoint.endpoint)
-          params = URI.decode_www_form(uri.query.to_s)
-          params << ["url", @canonical_url]
-          params << %w[format json]
-          uri.query = URI.encode_www_form(params)
+          uri.query = URI.encode_www_form(query_pairs(uri))
           return nil unless uri.is_a?(URI::HTTPS) && uri.host == URI.parse(@endpoint.endpoint).host
 
           uri
         rescue URI::InvalidURIError
           nil
+        end
+
+        def query_pairs(uri)
+          params = URI.decode_www_form(uri.query.to_s)
+          params << ["url", @canonical_url]
+          params << %w[format json]
+          params << ["width", @endpoint.width.to_s] if @endpoint.width
+          params
         end
 
         def resolve(host)
@@ -239,13 +327,15 @@ module RecordingStudio
       end
 
       class Metadata
-        def self.read(body, thumbnail_hosts:)
-          new(body, thumbnail_hosts).read
+        DESCRIPTION_LIMIT = 5_000
+
+        def self.read(body, endpoint:)
+          new(body, endpoint).read
         end
 
-        def initialize(body, thumbnail_hosts)
+        def initialize(body, endpoint)
           @body = body
-          @thumbnail_hosts = thumbnail_hosts
+          @endpoint = endpoint
         end
 
         def read
@@ -266,12 +356,32 @@ module RecordingStudio
         def attributes(data)
           {
             title: clean_text(data["title"]),
+            description: described(data),
             author_name: clean_text(data["author_name"]),
             author_url: https_url(data["author_url"]),
-            thumbnail_url: https_url(data["thumbnail_url"], hosts: @thumbnail_hosts),
-            width: counted(data["width"]),
-            height: counted(data["height"])
+            thumbnail_url: https_url(data["thumbnail_url"], hosts: @endpoint.thumbnail_hosts),
+            width: dimension(data["width"]),
+            height: dimension(data["height"]),
+            duration: seconds(data["duration"])
           }
+        end
+
+        def described(data)
+          return nil unless @endpoint.description?
+
+          clean_text(data["description"], limit: DESCRIPTION_LIMIT)
+        end
+
+        def dimension(value)
+          return nil unless @endpoint.dimensions?
+
+          counted(value)
+        end
+
+        def seconds(value)
+          return nil unless @endpoint.duration?
+
+          counted(value)
         end
 
         def counted(value)
@@ -287,13 +397,13 @@ module RecordingStudio
           nil
         end
 
-        def clean_text(value)
+        def clean_text(value, limit: 300)
           return nil unless value.is_a?(String)
 
           text = value.gsub(/[[:cntrl:]<>]/, "").strip
           return nil if text.empty?
 
-          text.length > 300 ? text[0, 300] : text
+          text.length > limit ? text[0, limit] : text
         end
 
         def https_url(value, hosts: nil)
@@ -304,6 +414,118 @@ module RecordingStudio
           uri.to_s
         rescue URI::InvalidURIError
           nil
+        end
+      end
+
+      class Jpeg
+        SOF = [0xC0, 0xC1, 0xC2].freeze
+
+        def self.size(body)
+          bytes = body.to_s.b
+          return nil unless bytes.bytesize > 8 && bytes.getbyte(0) == 0xFF && bytes.getbyte(1) == 0xD8
+
+          read_frames(bytes, 2)
+        end
+
+        def self.read_frames(bytes, offset)
+          return nil unless frame?(bytes, offset)
+
+          code = bytes.getbyte(offset + 1)
+          offset += 2
+          return read_frames(bytes, offset) if bare_marker?(code)
+
+          length = (bytes.getbyte(offset) << 8) | bytes.getbyte(offset + 1)
+          return nil unless usable_length?(bytes, offset, length)
+          return measure(bytes, offset) if SOF.include?(code)
+
+          read_frames(bytes, offset + length)
+        end
+
+        def self.frame?(bytes, offset)
+          offset + 8 < bytes.bytesize && bytes.getbyte(offset) == 0xFF
+        end
+
+        def self.bare_marker?(code)
+          code == 0x01 || code == 0xD8 || code.between?(0xD0, 0xD7)
+        end
+
+        def self.usable_length?(bytes, offset, length)
+          length >= 2 && offset + length <= bytes.bytesize
+        end
+
+        def self.measure(bytes, offset)
+          height = (bytes.getbyte(offset + 3) << 8) | bytes.getbyte(offset + 4)
+          width = (bytes.getbyte(offset + 5) << 8) | bytes.getbyte(offset + 6)
+          [width, height]
+        end
+        private_class_method :read_frames, :frame?, :bare_marker?, :usable_length?, :measure
+      end
+
+      class ThumbnailProbe
+        PLACEHOLDER = [120, 90].freeze
+
+        def self.call(gateway, presentation)
+          new(gateway).call(presentation)
+        end
+
+        def initialize(gateway)
+          @gateway = gateway
+        end
+
+        def call(presentation)
+          @urls = poster_urls
+          return presentation if @urls.empty?
+
+          chosen, answers = check
+          return presentation.with(thumbnail_url: chosen, checked_thumbnails: true) if chosen
+          return presentation.with(thumbnail_url: nil, checked_thumbnails: true) if answers == @urls.size
+
+          presentation
+        end
+
+        private
+
+        def poster_urls
+          id = @gateway.external_id
+          return [] unless id.to_s.match?(Provider::ID_CHARSET)
+
+          @gateway.endpoint.thumbnail_candidates.map { |template| template.sub("{id}", id) }
+        end
+
+        def check
+          answers = 0
+          @urls.each do |url|
+            status, body = read(url)
+            next if status.nil?
+
+            answers += 1
+            return [url, answers] if real_image?(status, body)
+          end
+          [nil, answers]
+        end
+
+        def read(url)
+          uri = URI.parse(url)
+          return nil unless Endpoint.public_thumbnail?(uri, @gateway.endpoint.thumbnail_hosts)
+
+          addresses = Array(@gateway.resolve_host(uri.host)).map(&:to_s)
+          return nil if addresses.empty?
+
+          address = AddressGuard.safe_address(addresses)
+          return nil unless address
+
+          @gateway.read_pinned(uri, address)
+        rescue IOError, SystemCallError, Timeout::Error, SocketError, Resolv::ResolvError,
+               OpenSSL::SSL::SSLError, Net::ProtocolError, URI::InvalidURIError
+          nil
+        end
+
+        def real_image?(status, body)
+          return false unless status.to_i == 200
+          return true if body.nil?
+
+          size = Jpeg.size(body)
+          size && size != PLACEHOLDER
         end
       end
 

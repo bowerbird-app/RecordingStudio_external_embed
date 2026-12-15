@@ -4,6 +4,14 @@ require "uri"
 
 module RecordingStudio
   module ExternalEmbed
+    module ThumbnailFallback
+      def self.url(presentation)
+        return presentation.thumbnail_url if presentation.thumbnail_url || presentation.checked_thumbnails
+
+        yield
+      end
+    end
+
     class Provider
       ID_CHARSET = /\A[A-Za-z0-9_-]{1,64}\z/
       LONG_EDGE = 560
@@ -72,12 +80,12 @@ module RecordingStudio
 
       def text_attributes(presentation, captured)
         {
-          title: presentation.title,
-          description: nil,
+          title: presentation.title, description: presentation.description, duration: presentation.duration,
           author_name: presentation.author_name,
           author_url: presentation.author_url,
-          thumbnail_url: presentation.thumbnail_url ||
-            (@thumbnail_template && expand(@thumbnail_template, captured.id, captured.unlisted_hash)),
+          thumbnail_url: ThumbnailFallback.url(presentation) do
+            @thumbnail_template && expand(@thumbnail_template, captured.id, captured.unlisted_hash)
+          end,
           metadata_status: presentation.metadata_status
         }
       end
@@ -100,7 +108,7 @@ module RecordingStudio
         return Oembed::Presentation.none unless oembed
 
         canonical_url = expand(canonical_template_for(clause), captured.id, captured.unlisted_hash)
-        Oembed::Gateway.lookup(oembed, canonical_url, provider: key)
+        Oembed::Gateway.lookup(oembed, canonical_url, provider: key, external_id: captured.id)
       end
 
       def expand(template, external_id, unlisted_hash = nil)
@@ -162,8 +170,8 @@ module RecordingStudio
           @thumbnail_template = template
         end
 
-        def oembed(endpoint:, thumbnail_hosts:)
-          @oembed = Oembed::Endpoint.build(endpoint: endpoint, thumbnail_hosts: thumbnail_hosts)
+        def oembed(endpoint:, thumbnail_hosts:, **)
+          @oembed = Oembed::Endpoint.build(endpoint:, thumbnail_hosts:, **)
         end
 
         def match(content_type:, aspect:, &)
@@ -199,9 +207,9 @@ module RecordingStudio
 
         def template_rules
           {
-            embed_template: @embed_template, canonical_template: @canonical_template,
-            thumbnail_template: @thumbnail_template, clauses: @clauses,
-            allowed_hosts: (@hosts + @embed_hosts).uniq, thumbnail_hosts: @thumbnail_hosts.uniq
+            embed_template: @embed_template, canonical_template: @canonical_template, clauses: @clauses,
+            thumbnail_template: @thumbnail_template, thumbnail_hosts: @thumbnail_hosts.uniq,
+            allowed_hosts: (@hosts + @embed_hosts).uniq
           }
         end
 
@@ -215,8 +223,7 @@ module RecordingStudio
             label: @label,
             hosts: @hosts.uniq.freeze,
             embed_template: @embed_template, canonical_template: @canonical_template,
-            thumbnail_template: @thumbnail_template,
-            embed_hosts: @embed_hosts.uniq.freeze,
+            thumbnail_template: @thumbnail_template, embed_hosts: @embed_hosts.uniq.freeze,
             clauses: @clauses.freeze,
             oembed: @oembed
           }

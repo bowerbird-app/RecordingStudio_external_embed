@@ -39,11 +39,13 @@ class ExternalEmbedOembedTest < Minitest::Test
     assert_equal "https://clips.test/ada", embed.author_url
     assert_equal "https://img.clips.test/a.jpg", embed.thumbnail_url
     assert_nil embed.description
+    assert_nil embed.duration
     assert_equal :fetched, embed.metadata_status
     assert_equal false, embed.metadata_retryable?
     query = URI.decode_www_form(@calls.fetch(0).query).to_h
     assert_equal "https://clips.test/v/abcd1234", query["url"]
     assert_equal "json", query["format"]
+    refute query.key?("width")
     assert_equal "oembed.clips.test", @calls.fetch(0).host
   end
 
@@ -309,7 +311,9 @@ class ExternalEmbedOembedTest < Minitest::Test
       "author_name" => "Ada",
       "author_url" => "https://clips.test/ada",
       "thumbnail_url" => "https://img.clips.test/a.jpg",
-      "html" => "<iframe src=\"https://evil.example/embed\"></iframe><script>alert(1)</script>"
+      "html" => "<iframe src=\"https://evil.example/embed\"></iframe><script>alert(1)</script>",
+      "description" => "not copied",
+      "duration" => 12
     }
   end
 

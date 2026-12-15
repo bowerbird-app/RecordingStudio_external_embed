@@ -12,6 +12,17 @@ class ExternalEmbedHelperTest < Minitest::Test
 
   def setup
     @view = View.new
+    config = RecordingStudio::ExternalEmbed.configuration
+    config.resolver = ->(_host) { ["1.1.1.1"] }
+    config.http = ->(_uri) { [404, ""] }
+    config.cache = nil
+  end
+
+  def teardown
+    config = RecordingStudio::ExternalEmbed.configuration
+    config.http = nil
+    config.resolver = nil
+    config.cache = nil
   end
 
   def test_render_builds_a_responsive_iframe_from_a_resolved_embed

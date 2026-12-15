@@ -1,5 +1,15 @@
 # Upgrading
 
+## 0.8.0
+
+`Embed` has `duration`. It is a positive integer of seconds, or nil. Vimeo fills `description` and `duration` from oEmbed. YouTube leaves both nil. Other providers still leave both nil.
+
+Vimeo oEmbed requests include `width=1920`. `thumbnail_url` is the image Vimeo returns for that width, still only when the host is `i.vimeocdn.com`. Cached Vimeo lookups from 0.7.0 omit `description` and `duration` until they expire. `config.cache_ttl` is still 12 hours.
+
+YouTube resolve calls `https://www.youtube.com/oembed`. There is no YouTube Data API key. `metadata_status` is `:fetched` when that call returns metadata, not `:none`. The iframe URL is unchanged. oEmbed `width` and `height` do not change the aspect ratio.
+
+`thumbnail_url` for a successful YouTube lookup is the first of `maxresdefault.jpg`, `sddefault.jpg`, and `hqdefault.jpg` that is not YouTube's 120 by 90 placeholder. Read `thumbnail_url` from the embed. Do not assume `hqdefault.jpg`. The choice is cached for 12 hours with the lookup. A failed lookup still sets `thumbnail_url` to `https://i.ytimg.com/vi/VIDEO_ID/hqdefault.jpg` and does not store a placeholder.
+
 ## 0.7.0
 
 This gem still requires `recording_studio` `>= 7.0`, `< 8.0`. Rails stays `~> 8.1.0`. Ruby stays 3.3 or newer.

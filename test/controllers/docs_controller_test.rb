@@ -148,7 +148,9 @@ class DocsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "h1", text: "Methods"
     assert_includes response.body, "RecordingStudio::ExternalEmbed.resolve"
-    assert_includes response.body, "recording_studio_external_embed"
+    assert_includes response.body, "recording_studio_external_embed(embed)"
+    assert_includes response.body, "duration"
+    refute_includes response.body, "@output_buffer"
     assert_includes response.body, "Provider.define"
     assert_includes response.body, "ExternalEmbed.register"
     assert_includes response.body, "/docs/providers"
