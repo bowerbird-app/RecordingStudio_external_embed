@@ -64,7 +64,7 @@ module RecordingStudio
 
       class Endpoint
         LOOKUPS = %i[oembed itunes].freeze
-        attr_reader :endpoint, :thumbnail_hosts, :width, :thumbnail_candidates
+        attr_reader :endpoint, :thumbnail_hosts, :width, :thumbnail_candidates, :episode_list
 
         def self.build(endpoint:, thumbnail_hosts:, **options)
           parsed_endpoint(endpoint)
@@ -81,7 +81,8 @@ module RecordingStudio
             duration: options[:duration],
             dimensions: options.fetch(:dimensions, true),
             thumbnail_candidates: checked_candidates(options[:thumbnail_candidates], hosts),
-            lookup: checked_lookup(options[:lookup])
+            lookup: checked_lookup(options[:lookup]),
+            episode_list: EpisodeList.accept(options[:episode_entity], options[:episode_limit])
           }
         end
 
@@ -161,6 +162,7 @@ module RecordingStudio
           @dimensions = settings.fetch(:dimensions)
           @thumbnail_candidates = settings.fetch(:thumbnail_candidates)
           @lookup = settings.fetch(:lookup)
+          @episode_list = settings.fetch(:episode_list)
           freeze
         end
 
@@ -224,6 +226,18 @@ module RecordingStudio
           new(nil, canonical_url).itunes_id
         end
 
+        def self.episode_id(canonical_url)
+          new(nil, canonical_url).episode_id
+        end
+
+        def self.show_id(canonical_url)
+          new(nil, canonical_url).show_id
+        end
+
+        def self.episode_list_uri(endpoint, canonical_url)
+          new(endpoint, canonical_url).episode_list_uri
+        end
+
         def initialize(endpoint, canonical_url)
           @endpoint = endpoint
           @canonical_url = canonical_url
@@ -241,14 +255,27 @@ module RecordingStudio
         end
 
         def itunes_id
-          parsed = URI.parse(@canonical_url)
-          episode = URI.decode_www_form(parsed.query.to_s).to_h["i"]
-          return episode if id?(episode)
+          episode_id || show_id
+        end
 
+        def episode_id
+          query_value("i")
+        end
+
+        def show_id
+          parsed = URI.parse(@canonical_url)
           show = parsed.path[%r{/id([A-Za-z0-9_-]{1,64})/?\z}, 1]
           show if id?(show)
         rescue URI::InvalidURIError
           nil
+        end
+
+        def episode_list_uri
+          list = @endpoint.episode_list
+          show = show_id
+          return nil unless list && episode_id && show
+
+          with_query([["id", show], ["entity", list.first], ["limit", list.last.to_s]])
         end
 
         private
@@ -270,6 +297,22 @@ module RecordingStudio
           [["id", id]]
         end
 
+        def query_value(name)
+          parsed = URI.parse(@canonical_url)
+          value = URI.decode_www_form(parsed.query.to_s).to_h[name]
+          value if id?(value)
+        rescue URI::InvalidURIError
+          nil
+        end
+
+        def with_query(pairs)
+          parsed = URI.parse(@endpoint.endpoint)
+          parsed.query = URI.encode_www_form(pairs)
+          parsed if same_origin?(parsed)
+        rescue URI::InvalidURIError
+          nil
+        end
+
         def same_origin?(parsed)
           origin = URI.parse(@endpoint.endpoint)
           parsed.is_a?(URI::HTTPS) && parsed.host == origin.host
@@ -277,6 +320,83 @@ module RecordingStudio
 
         def id?(value)
           value.to_s.match?(Provider::ID_CHARSET)
+        end
+      end
+
+      class ResponseStatus
+        def self.failure(status, body)
+          code = status.to_i
+          return :transient_failure if code == 429 || (500..599).cover?(code)
+          return :failed unless code == 200 && body
+
+          nil
+        end
+      end
+
+      class EpisodeList
+        # iTunes Search API limit is 1 to 200.
+        LIMIT = 200
+        # A 200-episode list does not fit in max_bytes.
+        BYTE_LIMIT = 2_097_152
+
+        def self.accept(entity, limit)
+          return nil if entity.nil? && limit.nil?
+          raise DefinitionError, "episode list is invalid" unless listed?(entity, limit)
+
+          [entity, limit].freeze
+        end
+
+        def self.recover(gateway, presentation, canonical_url)
+          new(gateway, presentation, canonical_url).recover
+        end
+
+        def initialize(gateway, presentation, canonical_url)
+          @gateway = gateway
+          @presentation = presentation
+          @canonical_url = canonical_url
+        end
+
+        def recover
+          uri = list_uri
+          return @presentation unless uri
+
+          result = @gateway.exchange(uri, BYTE_LIMIT)
+          return result if result.is_a?(Presentation)
+
+          choose(result[0], result[1])
+        end
+
+        private
+
+        def self.listed?(entity, limit)
+          token = entity.is_a?(String) && entity.match?(/\A[A-Za-z]+\z/)
+          capped = limit.is_a?(Integer) && (1..200).cover?(limit)
+          token && capped
+        end
+        private_class_method :listed?
+
+        def list_uri
+          return nil unless @presentation.metadata_status == :none
+
+          Query.episode_list_uri(@gateway.endpoint, @canonical_url)
+        end
+
+        def choose(status, body)
+          failure = ResponseStatus.failure(status, body)
+          return Presentation.for_status(failure) if failure
+
+          picked(body)
+        end
+
+        def picked(body)
+          episode = read(body, Query.episode_id(@canonical_url))
+          return episode unless episode.metadata_status == :none
+
+          read(body, Query.show_id(@canonical_url))
+        end
+
+        def read(body, lookup_id)
+          Metadata.read(body, endpoint: @gateway.endpoint, lookup_id: lookup_id, byte_limit: BYTE_LIMIT)
         end
       end
 
@@ -310,6 +430,13 @@ module RecordingStudio
 
         def read_pinned(uri, address) = (@address = address) && fetch(uri)
 
+        def exchange(uri, byte_limit)
+          refusal = pin(uri)
+          return refusal if refusal
+
+          fetch(uri, byte_limit)
+        end
+
         def resolve_host(host)
           resolve(host)
         end
@@ -317,7 +444,7 @@ module RecordingStudio
         private
 
         def fetched
-          presentation = retrieve
+          presentation = EpisodeList.recover(self, retrieve, @canonical_url)
           return presentation unless presentation.cacheable?
 
           ThumbnailProbe.call(self, presentation)
@@ -345,9 +472,8 @@ module RecordingStudio
         end
 
         def classify(status, body)
-          code = status.to_i
-          return Presentation.for_status(:transient_failure) if code == 429 || (500..599).cover?(code)
-          return Presentation.for_status(:failed) unless code == 200 && body
+          failure = ResponseStatus.failure(status, body)
+          return Presentation.for_status(failure) if failure
 
           Metadata.read(body, endpoint: @endpoint, lookup_id: lookup_id)
         end
@@ -369,12 +495,12 @@ module RecordingStudio
           Resolv.getaddresses(host)
         end
 
-        def fetch(uri)
+        def fetch(uri, byte_limit = nil)
           client = RecordingStudio::ExternalEmbed.configuration.http
           return client.call(uri) if client
 
           response = pinned_http(uri).start { |http| http.request(Net::HTTP::Get.new(uri)) }
-          limited_body(response)
+          limited_body(response, byte_limit)
         end
 
         def pinned_http(uri)
@@ -388,9 +514,9 @@ module RecordingStudio
           http
         end
 
-        def limited_body(response)
+        def limited_body(response, byte_limit = nil)
           body = response.body.to_s
-          limit = RecordingStudio::ExternalEmbed.configuration.max_bytes
+          limit = byte_limit || RecordingStudio::ExternalEmbed.configuration.max_bytes
           return [response.code.to_i, nil] if body.bytesize > limit
 
           [response.code.to_i, body]
@@ -400,14 +526,15 @@ module RecordingStudio
       class Metadata
         DESCRIPTION_LIMIT = 5_000
 
-        def self.read(body, endpoint:, lookup_id: nil)
-          new(body, endpoint, lookup_id).read
+        def self.read(body, endpoint:, lookup_id: nil, byte_limit: nil)
+          new(body, endpoint, lookup_id, byte_limit).read
         end
 
-        def initialize(body, endpoint, lookup_id = nil)
+        def initialize(body, endpoint, lookup_id = nil, byte_limit = nil)
           @body = body
           @endpoint = endpoint
           @lookup_id = lookup_id
+          @byte_limit = byte_limit
         end
 
         def read
@@ -462,12 +589,16 @@ module RecordingStudio
         end
 
         def parsed_hash
-          return nil if @body.to_s.bytesize > RecordingStudio::ExternalEmbed.configuration.max_bytes
+          return nil if @body.to_s.bytesize > byte_cap
 
           data = JSON.parse(@body.to_s)
           data if data.is_a?(Hash)
         rescue JSON::ParserError
           nil
+        end
+
+        def byte_cap
+          @byte_limit || RecordingStudio::ExternalEmbed.configuration.max_bytes
         end
       end
 

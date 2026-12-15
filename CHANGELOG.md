@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1
+
+- Apple Podcasts episode URLs whose `https://itunes.apple.com/lookup?id=EPISODE` result is empty now look up that show with `id=SHOW&entity=podcastEpisode&limit=200`. 200 is the iTunes maximum. The row whose `trackId` equals the episode id fills `title`, `author_name`, `thumbnail_url`, and `duration` with the same rules as a direct episode lookup. `author_name` stays nil when that row has no `artistName`.
+- When that `trackId` is not in the list, the show row supplies title, author, and artwork, and `duration` stays nil. When the show row is missing too, the fields stay nil.
+- The extra request uses the address guard. A fetched result is cached for 12 hours on the provider and canonical URL, so the extra lookup is not repeated. That one response may be read up to 2 MiB, because a show episode list does not fit in `max_bytes`. Other lookups stay at `max_bytes`.
+- Compare [v0.9.0...v0.9.1](https://github.com/bowerbird-app/RecordingStudio_external_embed/compare/v0.9.0...v0.9.1).
+
 ## 0.9.0
 
 - Spotify resolves episode, show, track, album, and playlist URLs on `open.spotify.com`, including `/embed/` and `/intl-xx/` prefixes. Metadata comes from `https://open.spotify.com/oembed` with no API key. `title` and `thumbnail_url` (`i.scdn.co`) are copied. The iframe is `https://open.spotify.com/embed/{kind}/{id}`. `author_name` and `duration` are copied only when that JSON includes them. The public oEmbed response does not include them, so they stay nil. `description` stays nil.

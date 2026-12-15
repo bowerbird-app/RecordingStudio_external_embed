@@ -1,5 +1,11 @@
 # Upgrading
 
+## 0.9.1
+
+An Apple Podcasts episode whose `https://itunes.apple.com/lookup?id=EPISODE` result is empty is looked up again as `https://itunes.apple.com/lookup?id=SHOW&entity=podcastEpisode&limit=200`. 200 is the iTunes maximum. The matching `trackId` fills title, author, thumbnail, and duration. A missing `trackId` uses the show row from that same response, and duration stays nil. If that row is missing too, the fields stay nil. Nothing is guessed.
+
+The extra request uses the address guard. The fetched embed is cached for 12 hours under the provider and canonical URL. Empty 0.9.0 lookups were not cached, so the next resolve tries this path. This one response may be read up to 2 MiB. `config.max_bytes` still caps every other lookup at 65536 bytes. No configuration change is required.
+
 ## 0.9.0
 
 Spotify and Apple Podcasts are built-in providers. Remove a host registration for `:spotify`, `open.spotify.com`, `:apple_podcasts`, `podcasts.apple.com`, or `www.podcasts.apple.com` before booting. The gem raises `RecordingStudio::ExternalEmbed::Conflict` when those are registered again.

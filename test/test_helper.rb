@@ -10,7 +10,7 @@ Time.zone ||= "UTC"
 require "recording_studio_external_embed"
 
 module ExternalEmbedLiveHttpBlocked
-  def fetch(uri)
+  def fetch(uri, _byte_limit = nil)
     client = RecordingStudio::ExternalEmbed.configuration.http
     raise "oEmbed HTTP must be stubbed in tests" unless client
 
