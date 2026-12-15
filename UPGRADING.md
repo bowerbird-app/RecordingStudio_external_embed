@@ -1,5 +1,17 @@
 # Upgrading
 
+## 0.9.0
+
+Spotify and Apple Podcasts are built-in providers. Remove a host registration for `:spotify`, `open.spotify.com`, `:apple_podcasts`, `podcasts.apple.com`, or `www.podcasts.apple.com` before booting. The gem raises `RecordingStudio::ExternalEmbed::Conflict` when those are registered again.
+
+`resolve` still returns an embed when a lookup fails. Spotify reads `https://open.spotify.com/oembed`. Apple Podcasts reads `https://itunes.apple.com/lookup?id=...`. Neither call sends an API key. Both use the same address guard and the 12 hour cache.
+
+Spotify fills `title` and `thumbnail_url`. `author_name` and `duration` stay nil because the public oEmbed response does not include them. They are filled only when a response actually includes them (`duration` must be a positive integer). `description` stays nil. The iframe is `https://open.spotify.com/embed/{kind}/{id}` for episode, show, track, album, and playlist URLs.
+
+Apple Podcasts episodes fill `title`, `author_name`, `thumbnail_url`, and `duration` (whole seconds). Shows fill title, author, and thumbnail, and leave `duration` nil. `description` and `author_url` stay nil. The iframe is `https://embed.podcasts.apple.com/us/podcast/id{show}`, plus `?i={episode}` for an episode. `external_id` is the show id.
+
+A missing field stays nil. This gem does not guess a duration, author, or thumbnail.
+
 ## 0.8.0
 
 `Embed` has `duration`. It is a positive integer of seconds, or nil. Vimeo fills `description` and `duration` from oEmbed. YouTube leaves both nil. Other providers still leave both nil.

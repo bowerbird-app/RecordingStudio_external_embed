@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Dummy-only providers sit beside the built-in YouTube and Vimeo catalog.
+# Dummy-only providers sit beside the built-in YouTube, Vimeo, Spotify, and Apple Podcasts catalog.
 RecordingStudio::ExternalEmbed.configure do |config|
   config.open_timeout = 1
   config.read_timeout = 2

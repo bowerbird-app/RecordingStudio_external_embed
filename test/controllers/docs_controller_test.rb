@@ -54,7 +54,7 @@ class DocsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "h1", text: "Providers"
     assert_includes response.body, "Registered providers"
-    assert_includes response.body, "YouTube and Vimeo"
+    assert_includes response.body, "YouTube, Vimeo, Spotify, and Apple Podcasts"
     refute_includes response.body, "YouTube only"
     assert_includes response.body, "YouTube"
     assert_includes response.body, ":youtube"
@@ -75,6 +75,21 @@ class DocsControllerTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "oembed endpoint:"
     assert_includes response.body, "match aspect:"
     assert_select "table", minimum: 1
+  end
+
+  test "providers page lists spotify and apple podcasts" do
+    get docs_providers_path
+
+    assert_response :success
+    assert_includes response.body, "Spotify and Apple Podcasts"
+    assert_includes response.body, "open.spotify.com/oembed"
+    assert_includes response.body, "itunes.apple.com/lookup"
+    assert_includes response.body, "embed.podcasts.apple.com"
+    assert_includes response.body, "oembed lookup:"
+    assert_includes response.body, ":spotify"
+    assert_includes response.body, "open.spotify.com"
+    assert_includes response.body, ":apple_podcasts"
+    assert_includes response.body, "podcasts.apple.com"
   end
 
   test "recordable types page renders configured recordables dynamically" do

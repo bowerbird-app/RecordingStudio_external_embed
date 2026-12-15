@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Spotify resolves episode, show, track, album, and playlist URLs on `open.spotify.com`, including `/embed/` and `/intl-xx/` prefixes. Metadata comes from `https://open.spotify.com/oembed` with no API key. `title` and `thumbnail_url` (`i.scdn.co`) are copied. The iframe is `https://open.spotify.com/embed/{kind}/{id}`. `author_name` and `duration` are copied only when that JSON includes them. The public oEmbed response does not include them, so they stay nil. `description` stays nil.
+- Apple Podcasts resolves `podcasts.apple.com` show and episode URLs (`?i=` is the episode). Metadata comes from `https://itunes.apple.com/lookup?id=...` with no API key. Episodes fill `title` (`trackName`), `author_name` (`artistName`), `thumbnail_url` (`artworkUrl600` or the largest allowlisted artwork), and `duration` (`trackTimeMillis / 1000` whole seconds). Shows fill title (`collectionName`), author, and thumbnail, and leave `duration` nil. The iframe is `https://embed.podcasts.apple.com/us/podcast/id{show}`.
+- Both lookups use the existing address guard and the 12 hour cache. A field stays nil when the response does not supply it.
+- Compare [v0.8.0...v0.9.0](https://github.com/bowerbird-app/RecordingStudio_external_embed/compare/v0.8.0...v0.9.0).
+
 ## 0.8.0
 
 - Vimeo oEmbed now copies `description` and `duration` (whole seconds) and requests `width=1920`, so `thumbnail_url` is a high-resolution image on `i.vimeocdn.com`.

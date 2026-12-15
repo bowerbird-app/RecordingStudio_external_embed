@@ -34,7 +34,7 @@ Then open the app and sign in with:
 - `/` - dummy app home page with a resolved YouTube embed
 - `/recording_studio` - redirects to `/` while the mounted Recording Studio engine stays available under that prefix for non-root routes
 - `/users/sign_in` - Devise sign-in page
-- `/docs/install`, `/docs/config`, `/docs/recordable_types`, `/docs/recordings_tree`, `/docs/gem_views`, `/docs/methods` - dummy-only starter pages
+- `/docs/install`, `/docs/config`, `/docs/providers`, `/docs/recordable_types`, `/docs/recordings_tree`, `/docs/gem_views`, `/docs/methods` - dummy-only starter pages. `/docs/providers` lists the built-in YouTube, Vimeo, Spotify, and Apple Podcasts catalog.
 - `/up` - Rails health check
 
 ## Why This App Exists
