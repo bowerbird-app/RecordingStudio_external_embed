@@ -666,10 +666,14 @@ module RecordingStudio
           episode = row["kind"] == "podcast-episode"
           {
             title: title(row, episode),
-            author_name: Fields.clean_text(row["artistName"]),
+            author_name: author_name(row, episode),
             thumbnail_url: artwork(row),
             duration: episode ? seconds(row["trackTimeMillis"]) : nil
           }
+        end
+
+        def author_name(row, episode)
+          Fields.clean_text(episode ? row["collectionName"] : row["artistName"])
         end
 
         def title(row, episode)
