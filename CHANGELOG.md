@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- Pin development and dummy Recording Studio to `v7.17.0` (`~> 7.17`) and Flatpack to `v0.5.42` (`~> 0.5`).
+- Move dummy Accessible to `v0.70.0` (`~> 0.70`), Trashable to `v1.3.4` (`~> 1.3`), Cache to `v0.10.0` (`~> 0.10`), Root Switchable to `v0.22.1` (`~> 0.22`), and Metrics to `v0.11.1` (`~> 0.11`). These are development and dummy test dependencies. The gemspec still requires `recording_studio` `>= 7.0`, `< 8.0`. Runtime host requirements do not change.
+- Compare [v0.9.2...v0.10.0](https://github.com/bowerbird-app/RecordingStudio_external_embed/compare/v0.9.2...v0.10.0).
+
 ## 0.9.2
 
 - Apple Podcasts episode `author_name` is the show name, `collectionName` on the episode row. This applies to a direct episode lookup and to the show episode list used when that lookup is empty. `author_name` stays nil when `collectionName` is absent. Show URLs still use `artistName`.

@@ -1,5 +1,11 @@
 # Upgrading
 
+## 0.10.0
+
+This gem still requires `recording_studio` `>= 7.0`, `< 8.0`. Rails stays `~> 8.1.0`. Ruby stays 3.3 or newer. No host migration or configuration change is required.
+
+The dummy host pins Recording Studio `v7.17.0`, Flatpack `v0.5.42`, Accessible `v0.70.0`, Trashable `v1.3.4`, Cache `v0.10.0`, Root Switchable `v0.22.1`, and Metrics `v0.11.1`.
+
 ## 0.9.2
 
 Apple Podcasts episode `author_name` is `collectionName` from the episode row, the show name. A direct episode hit and the show-list fallback use the same field. `artistName` is no longer copied onto an episode. When `collectionName` is missing, `author_name` stays nil. Show URLs still copy `artistName`. Cached episode lookups from 0.9.1 keep a nil author until `config.cache_ttl` expires. The default is 12 hours.
